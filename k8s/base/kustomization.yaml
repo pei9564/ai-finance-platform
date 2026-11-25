@@ -3,6 +3,7 @@ kind: Kustomization
 namespace: finance
 resources:
   - namespace.yaml
+  - headlamp.yaml
   - postgres.yaml
   - redis.yaml
   - scraper.yaml

@@ -72,6 +72,7 @@ help:
 	  'make k8s-gpu-install       Install the GPU plugin after runtime setup' \
 	  'make k8s-status            Show pods, services and persistent volumes' \
 	  'make k8s-logs              Follow app logs (K8S_APP=stt-ai-worker supported)' \
+	  'make k8s-headlamp         Forward the Headlamp dashboard to localhost:4466' \
 	  'make k8s-forward           Open scraper on localhost:8080' \
 	  'make k8s-backup            Pause apps, back up DB/uploads, then resume' \
 	  'make k8s-restore           Restore BACKUP_SOURCE (RESTORE_REPLACE=1 to replace)'
@@ -139,7 +140,7 @@ e2e:
 	@cd "$(ROOT)/e2e" && npm test
 
 # These targets do not use Compose .env. App secrets are provisioned separately.
-.PHONY: k8s-render k8s-check k8s-target k8s-diff k8s-deploy k8s-status k8s-logs k8s-forward
+.PHONY: k8s-render k8s-check k8s-target k8s-diff k8s-deploy k8s-status k8s-logs k8s-forward k8s-headlamp
 k8s-render:
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(K8S_DIR)"
 
@@ -169,6 +170,9 @@ k8s-logs:
 
 k8s-forward:
 	@$(KUBE) -n $(K8S_NAMESPACE) port-forward service/finance-scraper-service 8080:8080
+
+k8s-headlamp:
+	@$(KUBE) -n $(K8S_NAMESPACE) port-forward service/finance-headlamp 4466:80
 
 .PHONY: k8s-doctor
 k8s-doctor:

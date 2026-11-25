@@ -30,3 +30,14 @@ spec:
     spec:
       nodeSelector:
         finance.node/role: gpu
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: finance-headlamp
+  namespace: finance
+spec:
+  template:
+    spec:
+      nodeSelector:
+        finance.node/role: data

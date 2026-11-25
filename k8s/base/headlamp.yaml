@@ -1,0 +1,105 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: finance-headlamp
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: finance-headlamp-reader
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: finance-headlamp-reader
+rules:
+  - apiGroups: [""]
+    resources: [nodes, namespaces, pods, services, events]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, daemonsets, statefulsets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: finance-headlamp-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: finance-headlamp-reader
+subjects:
+  - kind: ServiceAccount
+    name: finance-headlamp-reader
+    namespace: finance
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: finance-headlamp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: finance-headlamp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: finance-headlamp
+    spec:
+      serviceAccountName: finance-headlamp
+      nodeSelector:
+        kubernetes.io/os: linux
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: headlamp
+          # Headlamp v0.46.0
+          image: ghcr.io/headlamp-k8s/headlamp@sha256:8a0ef97527544baa2b35825940ddf4db6e2d09c30cd5aa31fd269ff604cc8b75
+          args: ["-in-cluster"]
+          ports:
+            - name: http
+              containerPort: 4466
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: finance-headlamp
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: finance-headlamp
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

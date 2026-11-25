@@ -55,6 +55,22 @@ rm -rf "$registry_config"
 [Kubernetes image pull Secret 文件](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/)
 建立完整的 registry credential。若 images 全部公開，可移除 base 的 imagePullSecrets。
 
+## Headlamp 叢集面板
+
+`make k8s-deploy` 會隨平台部署 Headlamp。使用 `homelab` 時，面板排在 data 節點，GPU 節點離線時仍可檢視叢集概況。Headlamp 使用 ClusterIP，透過本機連接埠轉發開啟。
+
+```bash
+make k8s-headlamp
+```
+
+在另一個終端用相同 kubeconfig／context 產生一小時有效的登入 token，貼到 [Headlamp](http://localhost:4466) 的登入畫面。
+
+```bash
+kubectl -n finance create token finance-headlamp-reader --duration=1h
+```
+
+在 **Workloads → Pods** 選擇所有命名空間，或切到 `finance` 查看平台元件。點進 Pod 可看事件和日誌。讀取帳號可跨命名空間查 Pod、節點、常用工作負載及其日誌。資源修改、Secrets 和容器終端需要額外權限。Headlamp 顯示叢集當下可取得的日誌，歷史保留由日誌儲存系統負責。
+
 ## 環境調整
 
 部署前編輯 `overlays/homelab/kustomization.yaml` 的 `images[].newTag`，
