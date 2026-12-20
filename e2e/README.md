@@ -33,17 +33,11 @@ Coverage:
 
 ## Run locally
 
-Prerequisites: Docker daemon, Node.js 20+, Python 3.12+, uv, and sibling repos:
-
-```text
-workspace/
-  ai-finance-infra/
-  finance-scraper-service/
-  stt-ai-worker/
-```
+Prerequisites include Docker, Node.js 20+, Python 3.12+ and uv.
+Run from the repository root.
 
 ```bash
-cd ai-finance-infra/e2e
+cd e2e
 npm ci
 uv venv .venv --python 3.12
 uv pip install --python .venv/bin/python -r requirements.lock
@@ -74,13 +68,11 @@ YouTube download compatibility, or Kubernetes deployment.
 
 ## CI
 
-`.github/workflows/e2e.yml` checks out all three repos side by side, installs the
-locked Python/Node dependencies, and runs the same tests. Application repos must
-contain the fixes before the infra workflow runs; push their commits first.
-Workflow dispatch accepts `scraper_ref` and `stt_ref` for testing specific branches
-or commits. Automatic runs use their `main` branches.
+Platform CI calls `.github/workflows/e2e.yml` for service or browser test changes.
+A single checkout supplies both services and the tests at the same revision.
+The browser workflow can also be run manually without publishing images.
 
-The seven browser scenarios also verify transcript downloads, source path privacy,
+The browser scenarios also verify transcript downloads, source path privacy,
 original text/provenance export after translation and summarization, duplicate
 upload reuse, metrics/diagnostics, and invalid batch limits. Errors are asserted
 using public actionable messages rather than raw model exceptions.

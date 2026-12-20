@@ -3,7 +3,7 @@
 annotated-types==0.8.0
     # via pydantic
 anthropic==0.30.0
-    # via -r ../../finance-scraper-service/requirements.txt
+    # via -r ../services/scraper/requirements.txt
 anyio==4.15.1
     # via
     #   anthropic
@@ -11,9 +11,9 @@ anyio==4.15.1
     #   starlette
     #   watchfiles
 arxiv==4.0.1
-    # via -r ../../finance-scraper-service/requirements.txt
+    # via -r ../services/scraper/requirements.txt
 asyncpg==0.31.0
-    # via -r ../../finance-scraper-service/requirements.txt
+    # via -r ../services/scraper/requirements.txt
 babel==2.18.0
     # via courlan
 beautifulsoup4==4.15.0
@@ -44,19 +44,19 @@ cryptography==50.0.2
 dateparser==1.4.3
     # via htmldate
 deep-translator==1.11.4
-    # via -r ../../finance-scraper-service/requirements.txt
+    # via -r ../services/scraper/requirements.txt
 deprecated==3.0.0
     # via pygithub
 distro==1.9.0
     # via anthropic
 fastapi==0.115.5
     # via
-    #   -r ../../finance-scraper-service/requirements.txt
-    #   -r ../../stt-ai-worker/requirements-dev.txt
+    #   -r ../services/scraper/requirements.txt
+    #   -r ../services/stt-worker/requirements-dev.txt
 feedparser==6.0.11
     # via
-    #   -r ../../finance-scraper-service/requirements.txt
-    #   -r ../../stt-ai-worker/requirements-dev.txt
+    #   -r ../services/scraper/requirements.txt
+    #   -r ../services/stt-worker/requirements-dev.txt
 filelock==4.0.9
     # via huggingface-hub
 fsspec==2026.9.0
@@ -75,8 +75,8 @@ httptools==0.8.0
     # via uvicorn
 httpx==0.27.0
     # via
-    #   -r ../../finance-scraper-service/requirements.txt
-    #   -r ../../stt-ai-worker/requirements-dev.txt
+    #   -r ../services/scraper/requirements.txt
+    #   -r ../services/stt-worker/requirements-dev.txt
     #   anthropic
     #   huggingface-hub
 huggingface-hub==1.33.0
@@ -108,55 +108,55 @@ packaging==26.3
 pluggy==1.6.0
     # via pytest
 psycopg==3.2.3
-    # via -r ../../stt-ai-worker/requirements-dev.txt
+    # via -r ../services/stt-worker/requirements-dev.txt
 psycopg-binary==3.2.3
     # via psycopg
 psycopg-pool==3.2.4
-    # via -r ../../stt-ai-worker/requirements-dev.txt
+    # via -r ../services/stt-worker/requirements-dev.txt
 pycparser==3.0
     # via cffi
 pydantic==2.7.0
     # via
-    #   -r ../../finance-scraper-service/requirements.txt
+    #   -r ../services/scraper/requirements.txt
     #   anthropic
     #   fastapi
 pydantic-core==2.18.1
     # via pydantic
 pygithub==2.3.0
-    # via -r ../../finance-scraper-service/requirements.txt
+    # via -r ../services/scraper/requirements.txt
 pyjwt==2.15.1
     # via pygithub
 pynacl==1.6.2
     # via pygithub
 pytest==8.2.0
     # via
-    #   -r ../../finance-scraper-service/requirements.txt
-    #   -r ../../stt-ai-worker/requirements-dev.txt
+    #   -r ../services/scraper/requirements.txt
+    #   -r ../services/stt-worker/requirements-dev.txt
     #   pytest-asyncio
 pytest-asyncio==0.23.7
-    # via -r ../../finance-scraper-service/requirements.txt
+    # via -r ../services/scraper/requirements.txt
 python-dateutil==2.9.0.post0
     # via
     #   dateparser
     #   htmldate
 python-dotenv==1.0.1
     # via
-    #   -r ../../finance-scraper-service/requirements.txt
+    #   -r ../services/scraper/requirements.txt
     #   uvicorn
 python-multipart==0.0.17
-    # via -r ../../stt-ai-worker/requirements-dev.txt
+    # via -r ../services/stt-worker/requirements-dev.txt
 pytz==2026.4
     # via dateparser
 pyyaml==6.0.1
     # via
-    #   -r ../../finance-scraper-service/requirements.txt
+    #   -r ../services/scraper/requirements.txt
     #   huggingface-hub
     #   uvicorn
 regex==2026.9.29
     # via dateparser
 requests==2.32.3
     # via
-    #   -r ../../stt-ai-worker/requirements-dev.txt
+    #   -r ../services/stt-worker/requirements-dev.txt
     #   arxiv
     #   deep-translator
     #   pygithub
@@ -179,7 +179,7 @@ tokenizers==0.23.2
 tqdm==4.70.1
     # via huggingface-hub
 trafilatura==2.3.0
-    # via -r ../../finance-scraper-service/requirements.txt
+    # via -r ../services/scraper/requirements.txt
 typing-extensions==4.16.0
     # via
     #   anthropic
@@ -202,7 +202,7 @@ urllib3==2.8.0
     #   requests
     #   trafilatura
 uvicorn==0.54.0
-    # via -r ../../finance-scraper-service/requirements.txt
+    # via -r ../services/scraper/requirements.txt
 uvloop==0.23.0
     # via uvicorn
 watchfiles==1.3.0

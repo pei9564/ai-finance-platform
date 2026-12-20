@@ -1,3 +1,6 @@
+# Keep existing Compose volumes when the checkout directory changes.
+name: ai-finance-infra
+
 services:
   # 1. Redis：目前未使用，預留未來擴充
   redis:

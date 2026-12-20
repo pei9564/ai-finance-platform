@@ -2,7 +2,7 @@
 
 自動化的金融與技術情報收集、翻譯、摘要系統。從新聞、論文、財經媒體、YouTube／Podcast、GitHub Releases 抓取最新內容，經 STT 轉逐字稿、LLM 翻譯與摘要，最後寫入 PostgreSQL 並產生每日簡報網頁。
 
-本專案為 `ai-finance-infra` 生態系的一環，負責其中的採集與內容處理層。
+本專案為 `ai-finance-platform` 生態系的一環，負責其中的採集與內容處理層。
 
 ## 功能
 
@@ -39,7 +39,7 @@ docker compose up -d --build
 
 開 <http://localhost:8080> 操作，API 文件在 <http://localhost:8080/docs>。
 
-K3s 部署請參考 `ai-finance-infra` repo；本 repo 的 `docker-compose.yml` 供本地開發使用。
+K3s 部署請參考 [平台根目錄](../../README.md)；本目錄的 `docker-compose.yml` 供本地開發使用。
 
 ## 設定
 

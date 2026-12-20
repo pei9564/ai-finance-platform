@@ -12,7 +12,7 @@
 ## 前置設定
 
 先依 [K3s＋Tailscale 安裝文件](../docs/k3s-tailscale-setup.md) 完成節點連線和 GPU 設定。
-所有 make 指令在 infra repo 執行。以下 kubectl 指令都使用已設定的 kubeconfig／context；
+所有 make 指令在 平台根目錄 執行。以下 kubectl 指令都使用已設定的 kubeconfig／context；
 可用 `make ... KUBE_CONTEXT=<context>` 指定 Makefile 目標的叢集。
 
 Makefile 的 kubeconfig 選擇順序：明確的 `KUBE_CONFIG=/path` → 已 export 的 `KUBECONFIG`
@@ -58,7 +58,7 @@ rm -rf "$registry_config"
 ## 環境調整
 
 部署前編輯 `overlays/homelab/kustomization.yaml` 的 `images[].newTag`，
-目前固定為 scraper `sha-33734b8`、STT `sha-9153e89`；兩個 app 的 SHA 可以不同。
+兩個服務的 SHA 可以不同，請分別確認對應的映像已發布。
 本地尚未 push 的 commit 不會有可拉取的 image。
 
 模型／LLM 設定可在 overlay 加 `configMapGenerator`（`behavior: merge`），

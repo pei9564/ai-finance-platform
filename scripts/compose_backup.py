@@ -174,7 +174,7 @@ def backup(compose, directory):
             meta = {'format_version':'compose-v1', 'created_at':datetime.now(timezone.utc).isoformat(),
                     'images':{name:value['Config']['Image'] for name,value in state.items()},
                     'image_ids':{name:value['Image'] for name,value in state.items()},
-                    'revisions':{name:revision(compose.root.parent/name) for name in ('ai-finance-infra',*APPS)},
+                    'revisions':{'ai-finance-platform':revision(compose.root)},
                     'database':inventory(state['postgres']['Id']),
                     'upload_files':archive_files(directory / 'uploads.tar.gz'),
                     'sha256':{name:digest(directory / name) for name in ('postgres.dump','uploads.tar.gz','configuration.tar.gz')}}

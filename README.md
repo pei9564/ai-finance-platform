@@ -1,30 +1,15 @@
-# ai-finance-infra
+# AI Finance Platform
 
-> Home lab 上跑的 AI 金融知識引擎 — 編排層。法說會 / podcast / YouTube 等金融多媒體 → STT → LLM 摘要 → 結構化資料層,所有架構決策都從硬體約束反推。
+自建雙節點 K3s 平台，將法說會、Podcast 和 YouTube 影音轉成可搜尋的逐字稿與附來源的 AI 筆記。資料擷取和推論服務各自建置、部署，共用 PostgreSQL。開發時可透過 Docker Compose 在 CPU 上執行。
 
-這個 repo **本身不寫業務邏輯**,職責是用 Kubernetes (K3s) 把幾個獨立服務、共享資料層接在一起。原有的 `docker-compose` 則退居本地開發與快速測試用。
+| 元件 | 職責 |
+|---|---|
+| [Scraper](services/scraper/) | 收集外部資料，提交轉錄任務、輪詢結果並產生每日摘要 |
+| [STT Worker](services/stt-worker/) | 在 4 GB VRAM 的 GPU 上以 faster-whisper INT8 執行 Whisper medium，管理任務佇列、重試和中斷恢復 |
+| [部署設定](k8s/) | 以 Kustomize 管理 CPU 與 GPU 環境，分別固定兩個服務的映像版本 |
+| [Playwright E2E](e2e/) | 搭配隔離的 PostgreSQL 驗證跨服務流程，以固定資料取代模型和外部下載 |
 
----
-
-## 系統定位
-
-3 個 repo 各司其職:
-
-| Repo | 角色 | 語言/技術 |
-|---|---|---|
-| **ai-finance-infra** (本 repo) | 編排層 — docker-compose / K3s manifests、共享 PG/Redis、自動部署機制 | Docker Compose / K8s YAML |
-| [`finance-scraper-service`](https://github.com/pei9564/finance-scraper-service) | 收外部來源 → 經 LLM gateway 翻譯/摘要 → 寫入 PG | Python / FastAPI |
-| [`stt-ai-worker`](https://github.com/pei9564/stt-ai-worker) | 音訊轉逐字稿 (Podcast / YouTube),faster-whisper GPU 推論 | Python / FastAPI |
-
-使用流程：`collect → 按需求 STT → 手動 translate / summarize`，收集時另產生跨來源日報摘要。scraper 是 IO 為主,STT 是 GPU 為主,scraper 透過 HTTP 提交 STT 任務並輪詢結果，PG 儲存事件、任務與逐字稿。Redis 目前未被應用使用，保留作為未來擴充。
-
-切成 3 repo 的理由:
-- **執行特性差異** — scraper IO 重 (API + httpx + DB),STT GPU 重 (VRAM ~6 GB),image 大小、scaling 策略、CI 都不同
-- **infra 是黏著層** — 改部署不用動業務 code,反之亦然
-- **infra repo 作為編排核心** — 集中管理架構設定與部署配置
-<!-- - **infra repo 同時當 hub** — `docs/` 放跨專案 narrative、ADR、4 節點落位互動 demo,進站先看這裡再選擇深入哪個 repo -->
-
----
+同一個 PR 可以同步修改 HTTP 介面、兩端實作與測試。詳見[架構決策](docs/adr/001-migrate-to-monorepo.md)、[整併驗收條件](docs/specs/001-monorepo-migration/README.md)和 [CI/CD 威脅模型](docs/threat-models/ci-cd-supply-chain.md)。
 
 ## 元件拓樸
 
@@ -78,7 +63,7 @@ flowchart TB
 - `docker login ghcr.io` (拉 private image 必要)
 
 ```bash
-cd ai-finance-infra
+cd ai-finance-platform
 make init       # 已有 .env 時不覆寫
 # 編輯 .env：POSTGRES_PASSWORD、GITHUB_TOKEN、LLM endpoint / model / API key
 make login      # private GHCR image 才需要，登入提示時貼上可讀 packages 的 PAT
@@ -106,18 +91,20 @@ Watchtower 預設不由 `make up` 啟動；要自動更新才另外執行 `make 
 
 ### Image registry
 
-兩個 application repo 的 `.github/workflows/docker-publish.yml` 已設定 GitHub Container Registry（GHCR）：
+[Platform CI](.github/workflows/ci.yml) 共用[映像建置流程](.github/workflows/build-image.yml)，維持原本的 GitHub Container Registry（GHCR）路徑。
 
 - `ghcr.io/pei9564/finance-scraper-service:latest`
 - `ghcr.io/pei9564/stt-ai-worker:latest`
 
 可在 [GitHub Packages](https://github.com/pei9564?tab=packages) 查看已發布的 package 與版本。這裡是 CI 設定的目標；本地 commit 尚未 push 時，registry 不會含有那些修正。
 
-推送 application repo 的 `main` 並通過 CI 後會 build / push `latest`，也產生 `sha-<短 SHA>` tag；`v*.*.*` tag 會產生對應版本 image。infra repo 管部署，沒有自己的 application image。
+PR 只測試與建置。main 通過驗證後，受影響的服務會發布 `latest` 和 `sha-<短 SHA>`。推送 `v*.*.*` 標籤會為兩個服務建置版本映像。手動執行 Platform CI 會測試並建置兩個服務，不會發布。
+
+首次切換前，先確認兩個 GHCR package 的 Manage Actions access 已授予本 repo 寫入權限。原服務 repo 的工作流程仍可更新相同標籤，切換時應避免兩邊同時發布。
 
 ### 本地程式與開發模式
 
-三個 repo 在同層時，可直接 build 目前程式，不必先 push 或登入 GHCR：
+只需一份 checkout。根目錄 Compose 沿用專案名稱 `ai-finance-infra`，以便找到既有的 named volumes。原先有自訂名稱的環境請沿用相同的 `COMPOSE_PROJECT_NAME`。要讓新舊環境共存，請分開設定專案名與連接埠。
 
 ```bash
 make up MODE=local              # build 兩個 application，再啟動整套
@@ -125,7 +112,7 @@ make up MODE=local DEVICE=cpu   # CPU 模式
 make up MODE=dev DEVICE=cpu     # 另掛載 scraper src/config 與 STT app，開 reload
 ```
 
-local / dev image 使用本地 tag，Watchtower label 關閉。後續的 `logs`、`ps`、`down` 等指令請帶相同的 `MODE` / `DEVICE`。`make build` 可單獨 build 本地 application image。Makefile 以自身所在目錄解析路徑，支援 `make -C /path/to/ai-finance-infra ...`。
+local / dev image 使用本地 tag，Watchtower label 關閉。後續的 `logs`、`ps`、`down` 等指令請帶相同的 `MODE` / `DEVICE`。`make build` 可單獨 build 本地 application image。Makefile 以自身所在目錄解析路徑，支援 `make -C /path/to/ai-finance-platform ...`。
 
 ---
 
@@ -135,7 +122,7 @@ local / dev image 使用本地 tag，Watchtower label 關閉。後續的 `logs`�
 
 scraper 與 stt 兩個 service 貼了 `com.centurylinklabs.watchtower.enable=true` label。流程:
 
-1. 兩個 application repo 各自 CI build image → push `:latest` 到 GHCR
+1. Platform CI 將有變更的服務映像發布至 GHCR 的 `:latest`
 2. watchtower 每 30 秒問 GHCR 一次有沒有新 digest
 3. 有 → `docker pull` → 重啟對應 container → 清舊 image
 
@@ -156,10 +143,10 @@ DB / Redis **沒貼 label**,不會被動;要 pin 版本就把 `.env` 的 image t
 - **已經有 K3s**：使用現有 kubeconfig，確認兩台節點 Ready，且 B 已安裝 NVIDIA runtime／device plugin。
 - **原本已有資料**：先依 [遷移說明](docs/k3s-setup-draft.md) 備份與還原；不要把以下首次部署流程當作資料搬移工具。
 
-以下指令在管理電腦執行，工作目錄是 `ai-finance-infra`：
+以下指令在管理電腦執行，工作目錄是 `ai-finance-platform`：
 
 ```bash
-cd ai-finance-infra
+cd ai-finance-platform
 ```
 
 若管理電腦就是 A，可先複製 K3s 的管理設定，不必放寬原檔權限：
@@ -243,9 +230,9 @@ rm -rf "$registry_config"
 ### 5. 選定版本、預覽並部署
 
 從 [GitHub Packages](https://github.com/pei9564?tab=packages) 查兩個 app 已發布的版本，
-目前兩個 overlay 已固定 scraper `sha-036e8ec`、STT `sha-c3ba002`。
+兩個 overlay 都已固定映像版本，請以 [homelab](k8s/overlays/homelab/kustomization.yaml) 和 [cpu](k8s/overlays/cpu/kustomization.yaml) 設定為準。
 這是本地修正版的目標版本；查詢 GHCR 尚未取得這兩個 manifests。先發布它們，
-或編輯以下檔案的兩個 `images[].newTag`，指定其他已發布且包含所需修正的 `sha-...` tag：
+需要升級時可編輯以下檔案的 `images[].newTag`，指定其他已發布且包含所需修正的 `sha-...` tag：
 
 ```bash
 nano k8s/overlays/homelab/kustomization.yaml
@@ -255,8 +242,7 @@ make k8s-doctor                   # read-only preflight
 make k8s-diff
 ```
 
-兩個 repo 使用各自的 tag，不必相同。本地修改必須先 push 到 application repo 並通過發布 CI，
-才能從 GHCR 拉到新程式；infra 設定不需要製作 image。
+兩個服務的 tag 可以不同。請先確認 GHCR 已發布目標版本，再更新對應的 overlay。
 `kubectl diff` 有差異時回傳 1，Make 可能顯示 `Error 1`，請確認輸出內容；
 若是連線、權限或資源驗證錯誤，先修正再部署。
 
@@ -322,7 +308,7 @@ A 是控制平面／DB 單點，local-path PVC 綁定原節點，Tailscale 不�
 ## 架構筆記
 
 ADR（編排器選型、本地推論 runtime、環境隔離）、逐日工程決策日誌與互動 demo 放在
-[`notes`](https://github.com/pei9564/ai-finance-infra/tree/notes) 分支，沒有在持續經營，
+[`notes`](https://github.com/pei9564/ai-finance-platform/tree/notes) 分支，沒有在持續經營，
 所以不放在 `main`。想看架構取捨的來龍去脈再切過去。
 
 `main` 的 `docs/` 只保留操作文件：K3s/Tailscale 安裝、Compose → K3s 遷移、備份與還原。
@@ -413,8 +399,6 @@ curl -X POST 'http://localhost:8000/maintenance/prune?days=7&dry_run=false'
 完成的逐字稿不會自動刪除；scraper 清理過期資料時保留翻譯、摘要、STT 工作與收藏，重跑蒐集也保留這些成果。清理 STT 目前需手動呼叫。
 
 STT 任務列表可下載 JSON、Markdown、SRT；scraper 事件卡可下載 JSON、Markdown。匯出含來源、處理時間、模型資訊、翻譯前原文與截斷標記；舊資料缺少資訊時不推測補填。
-
-本次 overlay 指向 scraper `sha-036e8ec` 與 STT `sha-c3ba002`。部署前須先 push 兩個應用 repo，等 GHCR image build 成功，再 push infra；本地 commit 本身不會產生遠端 image。
 
 ### AI 整理與兩個工作台的入口
 

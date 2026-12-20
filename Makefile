@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+ROOT := $(shell cd "$$(dirname "$(MAKEFILE_LIST)")" && pwd -P)
 ENV_FILE ?= $(ROOT)/.env
 MODE ?= registry
 DEVICE ?= cuda
@@ -51,7 +51,7 @@ help:
 	  'make init                  Create .env without overwriting an existing file' \
 	  'make login                 Log in to ghcr.io (GHCR_USER=pei9564)' \
 	  'make up                    Pull published images and start all four core services' \
-	  'make up MODE=local         Build sibling repos and start the current local code' \
+	  'make up MODE=local         Build services and start the current local code' \
 	  'make up MODE=dev           Build local code and mount source/config for reload' \
 	  'make up DEVICE=cpu         Run STT on CPU without requesting NVIDIA devices' \
 	  'make update                Pull published images and recreate changed services' \

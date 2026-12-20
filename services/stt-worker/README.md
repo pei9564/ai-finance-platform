@@ -2,11 +2,11 @@
 
 語音轉文字 (Speech-to-Text) 推論服務。支援上傳本地音檔、貼上 YouTube 連結或訂閱 Podcast RSS，自動下載並交由 `faster-whisper` 模型轉換成逐字稿。
 
-本服務內建佇列機制：所有轉錄請求將排進單一佇列，由單個後台 Worker 依序處理，藉此確保 GPU VRAM 的獨佔與存取安全。本專案為 `ai-finance-infra` 生態系的一環。
+本服務內建佇列機制：所有轉錄請求將排進單一佇列，由單個後台 Worker 依序處理，藉此確保 GPU VRAM 的獨佔與存取安全。本專案為 `ai-finance-platform` 生態系的一環。
 
 ## 執行
 
-本服務已正式遷移至 K3s 叢集作為主要運行環境（部署細節請參考 `ai-finance-infra` repo）。若需在本地單獨使用 Docker Compose 開發測試：
+本服務已正式遷移至 K3s 叢集作為主要運行環境（部署細節請參考 [平台根目錄](../../README.md)）。若需在本地單獨使用 Docker Compose 開發測試：
 
 ```bash
 docker compose up -d --build
@@ -134,7 +134,7 @@ K3s Service 已加 scrape annotations；要保存歷史圖表仍需自行接 Pro
 
 ### Voice Notes 轉錄工作台
 
-開啟 STT 服務首頁（使用 ai-finance-infra Docker Compose 時為 `http://localhost:8001`；單獨啟動預設為 `http://localhost:8000`）：
+開啟 STT 服務首頁（使用 ai-finance-platform Docker Compose 時為 `http://localhost:8001`；單獨啟動預設為 `http://localhost:8000`）：
 
 - **貼上連結**：輸入 YouTube、Podcast 單集或直接音訊網址，選擇語言後開始轉錄。
 - **上傳檔案**：點選或拖入一個音訊／影片檔，畫面會顯示檔名、大小及服務設定的限制。上傳完成前請保持頁面開啟。
