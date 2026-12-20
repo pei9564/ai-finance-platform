@@ -11,6 +11,7 @@ GET  /api/collections/{key}/{YYYY-MM} → 取該 collection 該月內容
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -20,7 +21,7 @@ from datetime import date as date_t, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from finance_scraper.outputs.site_generator import DATA_URL_PREFIX, SOURCE_LABELS, build_html
@@ -94,7 +95,7 @@ async def _auto_prune_loop() -> None:
     """背景任務:每 _AUTO_PRUNE_HOURS 小時清理一次超過 RETENTION_DAYS 的舊資料。
 
     啟動後 30 秒先跑一次(讓 init_schema 完成),之後固定間隔。
-    刪除走 daily_runs.date 為 cutoff(CASCADE 連 events 一起)。
+    優先保留稍後閱讀、收藏及已有處理紀錄的文章，清除過期的空白日報。
     """
     await asyncio.sleep(30)
     while True:
@@ -284,14 +285,61 @@ async def delete_bookmark(uid: str):
 
 
 @app.delete("/api/events/{uid}")
-async def delete_event(uid: str):
-    """單筆事件刪除 — UI 卡片 🗑 鈕用。bookmarks 表獨立,不影響收藏。"""
+async def delete_event(uid: str, remove_bookmark: bool = False):
+    """預設保留收藏，只有使用者明確選擇時才同步移除。"""
     if not uid:
         raise HTTPException(400, "缺少 uid")
-    ok = await daily.delete_event(uid)
+    ok = await daily.delete_event(uid, remove_bookmark=remove_bookmark)
     if not ok:
         raise HTTPException(404, "找不到事件")
     return _no_cache_json({"deleted": True})
+
+
+@app.get('/api/events/{uid}/export')
+async def export_event(uid: str, format: str = 'json'):
+    event = await daily.get_event_by_uid(uid)
+    if event is None:
+        raise HTTPException(404, 'event not found')
+    if format == 'json':
+        content, media, ext = json.dumps(event, ensure_ascii=False, indent=2), 'application/json', 'json'
+    elif format == 'markdown':
+        # Original text appears once in its own section, keeping metadata readable.
+        meta = dict(event.get('processing') or {})
+        original = meta.pop('original_body', None)
+        provenance = json.dumps(meta, ensure_ascii=False, indent=2)
+        content = ('# ' + event['title'] + '\n\n來源：' + event['url'] +
+                   '\n\n發佈時間：' + event['created_at'] + '\n\n## 處理紀錄\n\n```json\n' + provenance +
+                   '\n```\n\n## 摘要\n\n' + (event.get('ai_summary') or '') +
+                   '\n\n## 內文／逐字稿\n\n' + (event.get('body') or ''))
+        if original:
+            content += '\n\n## 翻譯前原文\n\n' + original
+        media, ext = 'text/markdown', 'md'
+    else:
+        raise HTTPException(422, 'format: json / markdown')
+    return Response(content, media_type=media,
+                    headers={'Content-Disposition': f'attachment; filename="event.{ext}"'})
+
+
+class ReadingRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    read: bool | None = None
+    later: bool | None = None
+    hidden: bool | None = None
+
+
+@app.get('/api/reading')
+async def reading_states():
+    from finance_scraper.storage import reading
+    return _no_cache_json(await reading.list_states())
+
+
+@app.patch('/api/events/{uid}/reading')
+async def set_reading(uid: str, payload: ReadingRequest):
+    from finance_scraper.storage import reading
+    state = await reading.update(uid, payload.model_dump(exclude_none=True))
+    if state is None:
+        raise HTTPException(404, '找不到內容')
+    return _no_cache_json(state)
 
 
 @app.get("/api/llm-health")
@@ -560,12 +608,16 @@ async def _run_transcribe(uid: str, url: str, title: str, feed_name: str | None)
     from finance_scraper.infrastructure import STTClient
     try:
         stt = STTClient()  # base_url / language 都從 env(STT_BASE_URL / STT_LANGUAGE)
-        text = await asyncio.to_thread(stt.transcribe, url, (title or "")[:80])
+        job_id = await asyncio.to_thread(stt.submit_url, url, (title or "")[:80])
+        if not job_id:
+            raise ValueError("STT 未回傳工作編號")
+        job = await asyncio.to_thread(stt.poll, job_id)
+        text = (job.text or "").strip() if job else None
         if not text:
             _transcribe_jobs[uid] = {"status": "error", "error": "STT 無回應或失敗"}
             return
         body_lang = _resolve_channel_lang(feed_name) if feed_name else "en"
-        ok = await daily.update_event_body(uid, text, body_lang=body_lang)
+        ok = await daily.update_event_body(uid, text, body_lang=body_lang, job_id=job_id)
         if not ok:
             _transcribe_jobs[uid] = {"status": "error", "error": "寫入 DB 失敗(uid 不存在?)"}
             return

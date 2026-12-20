@@ -1,12 +1,13 @@
 """每日日報 CRUD — daily_runs + events 兩張表的 async 介面。
 
-Pipeline 寫入：upsert_run() 蓋掉同一天舊資料後，批次寫入 events。
+Pipeline 寫入：upsert_run() 更新來源資料，保留已處理與收藏成果。
 前端讀取：load_run() 回傳 {date, daily_summary, events: [...]}，
 events 是直接給前端 JSON 序列化用的 dict 列表。
 """
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import date as date_t, datetime
 from typing import Any
 
@@ -27,6 +28,7 @@ def _parse_date(s: str | date_t) -> date_t:
 def _row_to_event_dict(r) -> dict[str, Any]:
     """events row → 前端 daily JSON 期待的欄位形狀。"""
     return {
+        "processing": _processing_value(_safe_get(r, "processing", {})),
         "uid": r["uid"],
         "source": r["source"],
         "repo": r["repo"],
@@ -60,13 +62,13 @@ def _safe_get(r, key, default=None):
 # 所有 events SELECT 共用同一份欄位清單,免得新增欄位要四處改
 _EVENT_COLS = """uid, source, repo, event_type, classification, title, url,
                  created_at, impact_level, ai_summary, body, body_lang, tags,
-                 migration_steps, feed_name, score, authors, categories, arxiv_id"""
+                 migration_steps, feed_name, score, authors, categories, arxiv_id, processing"""
 
 
 async def upsert_run(day_str: str, daily_summary: str, events: list[dict[str, Any]]) -> None:
     """寫入或覆蓋一天的日報；events 為 daily JSON 中的事件 dict 列表。
 
-    為避免殘留舊事件，先 DELETE 同日 events 再批次 INSERT。
+    保留已處理與收藏事件，移除未處理且本次未收錄的同日事件。
     """
     day = _parse_date(day_str)
     pool = await get_pool()
@@ -80,12 +82,22 @@ async def upsert_run(day_str: str, daily_summary: str, events: list[dict[str, An
                          generated_at  = NOW()""",
                 day, daily_summary,
             )
-            await conn.execute("DELETE FROM events WHERE date = $1", day)
+            # Upsert in place: retain translations, summaries and remote job metadata.
+            # Also retain enriched/bookmarked events absent from this collection run.
+            incoming = [e.get('uid') or _compute_uid(e.get('source', ''), e.get('url', '')) for e in events]
+            await conn.execute("""DELETE FROM events WHERE date = $1 AND NOT (uid = ANY($2::text[]))
+                AND processing = '{}'::jsonb
+                AND NOT EXISTS (SELECT 1 FROM event_reading r WHERE r.event_uid=events.uid AND r.state @> '{"later":true}')
+                AND NOT EXISTS (SELECT 1 FROM bookmarks b WHERE b.event_uid = events.uid)""", day, incoming)
             if not events:
                 return
             rows = []
+            seen: set[str] = set()
             for i, e in enumerate(events):
                 uid = e.get("uid") or _compute_uid(e.get("source", ""), e.get("url", ""))
+                if uid in seen:
+                    continue
+                seen.add(uid)
                 rows.append((
                     uid,
                     day,
@@ -108,8 +120,9 @@ async def upsert_run(day_str: str, daily_summary: str, events: list[dict[str, An
                     list(e.get("authors") or []),
                     list(e.get("categories") or []),
                     e.get("arxiv_id"),
+                    json.dumps(e.get("processing") or {}),
                 ))
-            # uid 是全域 PK,而上面只 DELETE 同日;同一篇跨日重複出現
+            # uid 是全域 PK，同一篇跨日重複出現
             # (RSS 重發、YouTube lookback、arXiv 跨日重映)時會撞舊資料,
             # 故走 upsert 以最新 run 的內容為準。
             # 但「翻譯/摘要」的成果不能被重蒐集蓋掉 — title/body/body_lang/ai_summary
@@ -120,9 +133,9 @@ async def upsert_run(day_str: str, daily_summary: str, events: list[dict[str, An
                     uid, date, position, source, repo, event_type, classification,
                     title, url, created_at, impact_level, ai_summary, body, body_lang,
                     tags, migration_steps, feed_name, score, authors, categories,
-                    arxiv_id
+                    arxiv_id, processing
                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,
-                          $15,$16,$17,$18,$19,$20,$21)
+                          $15,$16,$17,$18,$19,$20,$21,$22::jsonb)
                    ON CONFLICT (uid) DO UPDATE SET
                      date            = EXCLUDED.date,
                      position        = EXCLUDED.position,
@@ -145,7 +158,8 @@ async def upsert_run(day_str: str, daily_summary: str, events: list[dict[str, An
                      score           = EXCLUDED.score,
                      authors         = EXCLUDED.authors,
                      categories      = EXCLUDED.categories,
-                     arxiv_id        = EXCLUDED.arxiv_id""",
+                     arxiv_id        = EXCLUDED.arxiv_id,
+                     processing      = EXCLUDED.processing || events.processing""",
                 rows,
             )
 
@@ -229,15 +243,24 @@ async def list_dates() -> list[str]:
 
 
 async def prune_before(cutoff: date_t) -> int:
-    """刪除日期 < cutoff 的 daily_runs（events 透過 CASCADE 一併刪除）。"""
+    """Keep saved articles and processing history, then remove expired empty days."""
     pool = await get_pool()
     async with pool.acquire() as conn:
-        result = await conn.execute("DELETE FROM daily_runs WHERE date < $1", cutoff)
-    # asyncpg execute 回傳例如 'DELETE 3'
-    try:
-        return int(result.split()[-1])
-    except (ValueError, IndexError):
-        return 0
+        async with conn.transaction():
+            await conn.execute(
+                """DELETE FROM events WHERE date < $1
+                   AND processing = '{}'::jsonb
+                   AND NOT EXISTS (SELECT 1 FROM event_reading r
+                                   WHERE r.event_uid=events.uid AND r.state @> '{"later":true}')
+                   AND NOT EXISTS (SELECT 1 FROM bookmarks b WHERE b.event_uid = events.uid)""",
+                cutoff,
+            )
+            result = await conn.execute(
+                """DELETE FROM daily_runs WHERE date < $1
+                   AND NOT EXISTS (SELECT 1 FROM events WHERE events.date = daily_runs.date)""",
+                cutoff,
+            )
+    return int(result.split()[-1])
 
 
 """sidebar / feed view 與 retry 都用「事件實際發佈日」(created_at,TW 時區)當分組鍵,
@@ -300,17 +323,17 @@ async def list_feeds() -> list[dict[str, Any]]:
 
 
 def _feed_where(source: str | None, feed_name: str | None) -> tuple[str, list[Any]]:
-    """共用的 (source, feed_name) WHERE 子句 builder。"""
+    """共用的 (source, feed_name) WHERE 子句 builder。
+
+    feed_name=None 代表「該 source 全部」,不過濾;
+    feed_name='xxx' 才會釘特定 feed。
+    """
     clauses = ["source != 'github'"]
     params: list[Any] = []
     if source is not None:
         params.append(source)
         clauses.append(f"source = ${len(params)}")
-        if source == "paper":
-            pass  # paper 整類,不過濾 feed_name
-        elif feed_name is None:
-            clauses.append("(feed_name IS NULL OR feed_name = '')")
-        else:
+        if source != "paper" and feed_name is not None:
             params.append(feed_name)
             clauses.append(f"feed_name = ${len(params)}")
     return " AND ".join(clauses), params
@@ -343,7 +366,8 @@ async def load_feed_events(
                        {_PUB_DATE_EXPR} AS pub_date
                 FROM events
                 WHERE {where_clause}
-                  AND {_PUB_DATE_EXPR} IN (SELECT pub_date FROM recent_dates)
+                  AND ({_PUB_DATE_EXPR} IN (SELECT pub_date FROM recent_dates)
+                       OR EXISTS (SELECT 1 FROM event_reading r WHERE r.event_uid=events.uid AND r.state @> '{{"later":true}}'))
                 ORDER BY pub_date DESC, created_at DESC""",
             *params,
         )
@@ -419,40 +443,42 @@ async def list_events_needing_summary(
     ]
 
 
-async def update_event_translation(uid: str, title: str, body: str) -> bool:
+async def update_event_translation(uid: str, title: str, body: str, provenance: dict | None = None) -> bool:
     """translate-day 寫回:覆蓋 title + body,並把 body_lang 標 'zh'。"""
     pool = await get_pool()
     async with pool.acquire() as conn:
         result = await conn.execute(
-            """UPDATE events SET title = $1, body = $2, body_lang = 'zh'
+            """UPDATE events SET title = $1, body = $2, body_lang = 'zh',
+                   processing = processing ||
+                     CASE WHEN processing ? 'original_body' THEN '{}'::jsonb
+                     ELSE jsonb_build_object('original_body', events.body, 'original_title', events.title,
+                                             'original_language', body_lang) END || $4::jsonb
                WHERE uid = $3""",
-            title, body, uid,
+            title, body, uid, json.dumps(provenance or {}),
         )
     return result.endswith(" 1")
 
 
-async def update_event_summary(uid: str, ai_summary: str, body: str | None) -> bool:
+async def update_event_summary(uid: str, ai_summary: str, body: str | None, *, provenance: dict | None = None) -> bool:
     """retry 流程補摘要時用 — 只動 ai_summary（與必要時的 body）。"""
     pool = await get_pool()
     async with pool.acquire() as conn:
-        if body is not None:
-            result = await conn.execute(
-                "UPDATE events SET ai_summary = $1, body = $2 WHERE uid = $3",
-                ai_summary, body, uid,
-            )
-        else:
-            result = await conn.execute(
-                "UPDATE events SET ai_summary = $1 WHERE uid = $2",
-                ai_summary, uid,
-            )
+        result = await conn.execute(
+            """UPDATE events SET ai_summary = $1, body = COALESCE($2, body),
+                      processing = processing || $3::jsonb WHERE uid = $4""",
+            ai_summary, body, json.dumps(provenance or {}), uid,
+        )
     return result.endswith(" 1")
 
 
-async def delete_event(uid: str) -> bool:
-    """單筆刪除 — UI 上點 🗑 用。bookmarks 表獨立(已快取所需欄位),不受影響。"""
+async def delete_event(uid: str, *, remove_bookmark: bool = False) -> bool:
+    """Only remove the bookmark when the reader explicitly confirms both."""
     pool = await get_pool()
     async with pool.acquire() as conn:
-        result = await conn.execute("DELETE FROM events WHERE uid = $1", uid)
+        async with conn.transaction():
+            result = await conn.execute("DELETE FROM events WHERE uid = $1", uid)
+            if remove_bookmark and result.endswith(" 1"):
+                await conn.execute("DELETE FROM bookmarks WHERE event_uid = $1", uid)
     return result.endswith(" 1")
 
 
@@ -467,7 +493,7 @@ async def get_event_by_uid(uid: str) -> dict[str, Any] | None:
     return _row_to_event_dict(row) if row else None
 
 
-async def update_event_body(uid: str, body: str, body_lang: str | None = None) -> bool:
+async def update_event_body(uid: str, body: str, body_lang: str | None = None, *, job_id: str | None = None) -> bool:
     """手動 STT 完成後寫回 body — 不動 ai_summary,後續走「翻譯/摘要」按鈕。
 
     body_lang 由 caller 依 channel config 傳:中文頻道直接設 'zh'、其他設 'en'。
@@ -475,13 +501,14 @@ async def update_event_body(uid: str, body: str, body_lang: str | None = None) -
     """
     pool = await get_pool()
     async with pool.acquire() as conn:
-        if body_lang is None:
-            result = await conn.execute(
-                "UPDATE events SET body = $1 WHERE uid = $2", body, uid,
-            )
-        else:
-            result = await conn.execute(
-                "UPDATE events SET body = $1, body_lang = $2 WHERE uid = $3",
-                body, body_lang, uid,
-            )
+        patch = {"stt_job_id": job_id, "stt": {"job_id": job_id}} if job_id else {}
+        result = await conn.execute(
+            """UPDATE events SET body = $1, body_lang = COALESCE($2, body_lang),
+                      processing = processing || $3::jsonb WHERE uid = $4""",
+            body, body_lang, json.dumps(patch), uid,
+        )
     return result.endswith(" 1")
+
+
+def _processing_value(value):
+    return json.loads(value) if isinstance(value, str) else value or {}

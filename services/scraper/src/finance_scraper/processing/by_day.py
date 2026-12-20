@@ -10,8 +10,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
-from typing import Optional
+from datetime import UTC, datetime
 
 from finance_scraper.domain import AIConfig, EventType, ImpactLevel, SourceType, SummarizedEvent
 from finance_scraper.interfaces import LLMGateway
@@ -44,7 +45,7 @@ def _translate_via_package(text: str) -> str | None:
         return None
 
 
-def _translate_text(llm: LLMGateway | None, text: str, prompt: str, max_tokens: int) -> str | None:
+def _translate_text(llm: LLMGateway | None, text: str, prompt: str, max_tokens: int, provenance: dict | None = None) -> str | None:
     """單次翻譯;LLM 失敗或回空字串時 fallback Google。"""
     text = (text or "").strip()
     if not text:
@@ -53,10 +54,15 @@ def _translate_text(llm: LLMGateway | None, text: str, prompt: str, max_tokens: 
         try:
             result = llm.chat(prompt + text, max_tokens=max_tokens).strip()
             if result:
+                if provenance is not None:
+                    provenance.update(method='llm')
                 return result
         except Exception as e:
             logger.warning(f"LLM 翻譯失敗,改 fallback:{e}")
-    return _translate_via_package(text)
+    result = _translate_via_package(text)
+    if provenance is not None:
+        provenance.update(method='google_translate_fallback' if result else 'failed')
+    return result
 
 
 async def translate_day(
@@ -64,7 +70,7 @@ async def translate_day(
     source: str | None,
     feed_name: str | None,
     llm: LLMGateway | None,
-    progress: Optional[dict] = None,
+    progress: dict | None = None,
     delay_seconds: float = 0.0,
 ) -> dict[str, int]:
     """把指定發佈日的待翻譯 events 翻成中文。
@@ -94,11 +100,12 @@ async def translate_day(
         title_new = await asyncio.to_thread(
             _translate_text, llm, title_old, _TITLE_PROMPT, 300,
         )
+        metadata: dict = {}
         body_new = await asyncio.to_thread(
-            _translate_text, llm, body_old[:_BODY_TRUNC], _BODY_PROMPT, 4000,
+            _translate_text, llm, body_old[:_BODY_TRUNC], _BODY_PROMPT, 4000, metadata,
         )
-        # 只要其中一個拿到譯文就算成功(title 通常會,body 可能 fallback 也成功)
-        if not title_new and not body_new:
+        # 有內文時須取得內文譯文，避免只翻譯標題就將整篇標為中文。
+        if not body_new and (body_old or not title_new):
             failed += 1
             logger.warning(f"翻譯全部失敗:{d.get('url')}")
         else:
@@ -106,6 +113,12 @@ async def translate_day(
                 d["uid"],
                 title_new or title_old,
                 body_new or body_old,
+                {'translation': {**metadata, 'generated_at': datetime.now(UTC).isoformat(),
+                    'prompt_version': 'translation-v1', 'source_chars': len(body_old),
+                    'input_chars': min(len(body_old), _BODY_TRUNC),
+                    'input_truncated': len(body_old) > _BODY_TRUNC,
+                    'input_sha256': hashlib.sha256(body_old.encode()).hexdigest(),
+                    'body_translated': bool(body_new)}},
             )
             if ok:
                 updated += 1
@@ -122,28 +135,29 @@ async def translate_day(
 
 def _dict_to_event(d: dict) -> SummarizedEvent:
     """list_events_by_pub_date 的 dict 還原成 SummarizedEvent 供 SummarizeStep 用。"""
-    from datetime import datetime, timezone
+    from datetime import datetime
     created_at = datetime.fromisoformat(d["created_at"])
     if created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=timezone.utc)
+        created_at = created_at.replace(tzinfo=UTC)
     return SummarizedEvent(
         source_type=SourceType(d["source"]),
-        event_type=EventType(d.get("type", "Article")),
-        classification=d.get("classification"),
+        processing=d.get("processing") or {},
+        event_type=EventType(d.get("type") or "Article"),
+        classification=d.get("classification") or "Other",
         title=d["title"],
         url=d["url"],
         created_at=created_at,
-        impact_level=ImpactLevel(d.get("impact_level", "Low")),
+        impact_level=ImpactLevel(d.get("impact_level") or "Low"),
         ai_summary=d.get("ai_summary") or "",
         body=d.get("body"),
         body_lang=d.get("body_lang"),
         tags=d.get("tags") or [],
         migration_steps=d.get("migration_steps") or [],
-        feed_name=d.get("feed_name"),
-        score=d.get("score"),
+        feed_name=d.get("feed_name") or "",
+        score=d.get("score") or 0,
         authors=d.get("authors") or [],
         categories=d.get("categories") or [],
-        arxiv_id=d.get("arxiv_id"),
+        arxiv_id=d.get("arxiv_id") or "",
     )
 
 
@@ -153,7 +167,7 @@ async def summarize_day(
     feed_name: str | None,
     llm: LLMGateway | None,
     ai_config: AIConfig,
-    progress: Optional[dict] = None,
+    progress: dict | None = None,
     delay_seconds: float = 0.0,
 ) -> dict[str, int]:
     """把指定發佈日的「已翻譯但無摘要」events 補上摘要。
@@ -181,8 +195,13 @@ async def summarize_day(
         result = await asyncio.to_thread(step.apply, event)
         new_summary = (result.ai_summary or "").strip()
         if new_summary and new_summary != old_summary:
-            await daily.update_event_summary(d["uid"], new_summary, None)
-            updated += 1
+            saved = await daily.update_event_summary(
+                d["uid"], new_summary, None, provenance={"summary": result.processing["summary"]},
+            )
+            if saved:
+                updated += 1
+            else:
+                failed += 1
         else:
             failed += 1
             logger.warning(f"摘要失敗或無變化:{d.get('url')}")

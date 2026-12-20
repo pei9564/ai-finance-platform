@@ -6,21 +6,31 @@ AIConfig.summary_profiles（對應 repos.yaml）提供，調整不需改程式�
 """
 from __future__ import annotations
 
+import hashlib
 import logging
-from typing import Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
 
 from finance_scraper.domain import (
-    MEDIA_SOURCE_TYPES, AIConfig, ClassifiedEvent, SourceType, SummarizedEvent,
+    MEDIA_SOURCE_TYPES,
+    AIConfig,
+    ClassifiedEvent,
+    SourceType,
+    SummarizedEvent,
 )
 from finance_scraper.interfaces import LLMGateway
 
 logger = logging.getLogger(__name__)
 
 
-def _set_summary(event: ClassifiedEvent, summary: str) -> ClassifiedEvent:
+def _set_summary(event: ClassifiedEvent, summary: str, provenance: dict | None = None) -> ClassifiedEvent:
+    processing = {**event.processing, 'summary': provenance or {'method': 'original_text_fallback',
+                   'generated_at': datetime.now(UTC).isoformat(), 'input_truncated': False}}
     if isinstance(event, SummarizedEvent):
-        return event.model_copy(update={"ai_summary": summary})
-    return SummarizedEvent(**event.model_dump(), ai_summary=summary)
+        return event.model_copy(update={"ai_summary": summary, "processing": processing})
+    data = event.model_dump()
+    data.update(ai_summary=summary, processing=processing)
+    return SummarizedEvent(**data)
 
 
 def _media_fallback(event: ClassifiedEvent) -> ClassifiedEvent:
@@ -119,4 +129,11 @@ class SummarizeStep:
             logger.error(f"摘要失敗({event.url}):{e}")
             return _media_fallback(event) if is_media else event
 
-        return _set_summary(event, summary)
+        body = event.body or ''
+        limit = 6000 if is_media else 3000
+        return _set_summary(event, summary, {
+            'method': 'llm', 'generated_at': datetime.now(UTC).isoformat(),
+            'prompt_version': 'summary-v1', 'source_chars': len(body),
+            'input_chars': min(len(body), limit), 'input_truncated': len(body) > limit,
+            'input_sha256': hashlib.sha256(body.encode()).hexdigest(),
+        })

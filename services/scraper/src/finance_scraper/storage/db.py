@@ -55,6 +55,12 @@ CREATE INDEX IF NOT EXISTS events_source_idx ON events(source);
 -- 既有資料 body_lang=null,視為「未翻譯」;已知中文 feed backfill 為 'zh'
 -- 以免重複送翻譯。新增 zh feed 需手動 UPDATE 或讓 LLM 跑一次再回 zh。
 ALTER TABLE events ADD COLUMN IF NOT EXISTS body_lang TEXT;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS processing JSONB NOT NULL DEFAULT '{}';
+CREATE TABLE IF NOT EXISTS event_reading (
+  event_uid TEXT PRIMARY KEY REFERENCES events(uid) ON DELETE CASCADE,
+  state JSONB NOT NULL DEFAULT '{}'
+);
+
 UPDATE events SET body_lang = 'zh'
 WHERE body_lang IS NULL AND feed_name IN (
   '經濟日報 國際', '經濟日報 焦點',

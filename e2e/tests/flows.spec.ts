@@ -291,3 +291,17 @@ test('news reading later and hidden states persist across reloads',async({page,r
   await expect(page.locator('#feed-content .card')).toHaveCount(0);
   const states=await (await request.get(`${scraper}/api/reading`)).json();expect(states['e2e-media']).toEqual({read:true,later:true,hidden:false});
 });
+
+test('legacy delete keeps bookmarks and removes reading state only for the deleted article', async ({request}) => {
+  const url = scraper + '/api/events/e2e-media';
+  const article = await (await request.get(url + '/export')).json();
+  expect((await request.post(scraper + '/api/bookmarks', {data: article})).status()).toBe(201);
+  expect((await request.patch(url + '/reading', {data: {later: true}})).ok()).toBeTruthy();
+  expect((await request.patch(url + '/reading', {data: {unknown: true}})).status()).toBe(422);
+  expect((await request.delete(url)).ok()).toBeTruthy();
+  expect(await (await request.get(scraper + '/api/reading')).json()).toEqual({});
+  expect((await request.get(url + '/export')).status()).toBe(404);
+  expect((await request.patch(url + '/reading', {data: {read: true}})).status()).toBe(404);
+  expect((await request.delete(url + '?remove_bookmark=true')).status()).toBe(404);
+  expect(await (await request.get(scraper + '/api/bookmarks/uids')).json()).toEqual({uids: ['e2e-media']});
+});

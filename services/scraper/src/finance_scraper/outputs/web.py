@@ -31,6 +31,8 @@ def _event_to_dict(e: SummarizedEvent) -> dict:
         "impact_level": e.impact_level.value,
         "ai_summary": e.ai_summary,
         "body": e.body,
+        "body_lang": e.body_lang,
+        "processing": e.processing,
         "tags": e.tags,
         "migration_steps": e.migration_steps,
         "feed_name": e.feed_name,
