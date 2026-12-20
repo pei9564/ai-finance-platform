@@ -1,0 +1,2472 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>語音轉文字 · Voice Notes</title>
+    <style>
+      :root {
+        --bg: #f4f7f5;
+        --surface: #fff;
+        --ink: #20382d;
+        --muted: #61756b;
+        --line: #dce6df;
+        --accent: #22694f;
+        --soft: #eaf3ed;
+        --danger: #a03838;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          15px/1.65 system-ui,
+          -apple-system,
+          "Noto Sans TC",
+          sans-serif;
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+      }
+      button,
+      a,
+      input,
+      select,
+      textarea,
+      summary {
+        -webkit-tap-highlight-color: transparent;
+      }
+      button,
+      a {
+        touch-action: manipulation;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: wait;
+      }
+      a {
+        color: var(--accent);
+      }
+      :focus-visible {
+        outline: 3px solid #67a58b;
+        outline-offset: 3px;
+      }
+      button,
+      input,
+      select,
+      textarea {
+        border-radius: 10px;
+      }
+      button {
+        border: 1px solid var(--line);
+        background: white;
+        color: var(--ink);
+        padding: 9px 14px;
+        font-weight: 600;
+      }
+      button:hover:not(:disabled) {
+        background: var(--soft);
+      }
+      .primary {
+        background: var(--accent);
+        color: white;
+        border-color: var(--accent);
+      }
+      .primary:hover:not(:disabled) {
+        background: #18543e;
+      }
+      .skip {
+        position: absolute;
+        top: -80px;
+      }
+      .skip:focus {
+        top: 8px;
+        background: white;
+        padding: 12px;
+        z-index: 10;
+      }
+      .shell {
+        max-width: 1360px;
+        margin: auto;
+        padding: 0 40px;
+      }
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        padding: 26px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+      .brand-mark {
+        display: grid;
+        place-items: center;
+        background: var(--accent);
+        color: white;
+        width: 42px;
+        height: 42px;
+        border-radius: 13px;
+        font-size: 23px;
+      }
+      .brand strong {
+        display: block;
+        font-size: 18px;
+      }
+      .eyebrow {
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 2px;
+        color: var(--muted);
+      }
+      .top-note,
+      .hint,
+      .meta {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .hero {
+        padding: 30px 0 26px;
+      }
+      .hero h1 {
+        font-size: clamp(25px, 3vw, 34px);
+        letter-spacing: -1px;
+        margin: 0 0 8px;
+      }
+      .hero p {
+        margin: 0;
+        color: var(--muted);
+      }
+      .workspace {
+        display: grid;
+        grid-template-columns: minmax(340px, 430px) minmax(0, 1fr);
+        gap: 24px;
+        align-items: start;
+        padding-bottom: 32px;
+      }
+      .card {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 26px;
+        box-shadow: 0 5px 22px #24442d04;
+        min-width: 0;
+      }
+      h2 {
+        font-size: 18px;
+        margin: 0 0 6px;
+      }
+      h3 {
+        font-size: 16px;
+        margin: 0;
+      }
+      p {
+        margin: 0 0 16px;
+      }
+      .tabs {
+        display: flex;
+        gap: 4px;
+        background: var(--bg);
+        border-radius: 12px;
+        padding: 4px;
+        margin: 22px 0;
+      }
+      .tab {
+        flex: 1;
+        border: 0;
+        background: transparent;
+        padding: 9px 5px;
+        font-size: 13px;
+        white-space: nowrap;
+        color: var(--muted);
+      }
+      .tab.active {
+        background: white;
+        color: var(--accent);
+        box-shadow: 0 2px 6px #20382d10;
+      }
+      .panel {
+        display: none;
+      }
+      .panel.active {
+        display: block;
+      }
+      label {
+        display: block;
+        font-size: 13px;
+        font-weight: 650;
+        margin: 18px 0 6px;
+      }
+      input[type="text"],
+      input[type="url"],
+      input[type="number"],
+      input[type="search"],
+      select {
+        width: 100%;
+        min-width: 0;
+        background: white;
+        border: 1px solid var(--line);
+        padding: 11px 12px;
+        color: var(--ink);
+      }
+      input::placeholder {
+        color: #7e8f86;
+      }
+      .form-pair {
+        display: grid;
+        grid-template-columns: 1fr 1.6fr;
+        gap: 12px;
+      }
+      details.advanced {
+        margin: 18px 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      summary {
+        cursor: pointer;
+      }
+      details label {
+        color: var(--ink);
+      }
+      .submit {
+        width: 100%;
+        margin-top: 22px;
+        padding: 12px;
+      }
+      .dropzone {
+        position: relative;
+        border: 1.5px dashed #a6c5b1;
+        border-radius: 14px;
+        background: #f6faf7;
+        padding: 25px 16px;
+        text-align: center;
+        cursor: pointer;
+      }
+      .dropzone.drag {
+        background: var(--soft);
+        border-color: var(--accent);
+      }
+      .dropzone input {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        width: 100%;
+        height: 100%;
+        cursor: pointer;
+      }
+      .dropzone:focus-within {
+        outline: 3px solid #67a58b;
+        outline-offset: 3px;
+      }
+      .drop-icon {
+        display: block;
+        font-size: 28px;
+        color: var(--accent);
+        margin-bottom: 8px;
+      }
+      .dropzone strong {
+        display: block;
+        font-size: 14px;
+      }
+      .dropzone .hint {
+        display: block;
+        margin-top: 5px;
+      }
+      .file-name {
+        font-size: 13px;
+        margin-top: 10px;
+        overflow-wrap: anywhere;
+        color: var(--accent);
+      }
+      .limits {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 12px 0 0;
+      }
+      .feedback {
+        font-size: 13px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .feedback:not(:empty) {
+        padding: 12px;
+        background: var(--soft);
+        border-radius: 10px;
+        margin-top: 14px;
+      }
+      .result-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+      .pill {
+        font-size: 12px;
+        color: var(--accent);
+        background: var(--soft);
+        padding: 4px 10px;
+        border-radius: 20px;
+        white-space: nowrap;
+      }
+      .result-section {
+        min-height: 590px;
+        scroll-margin-top: 18px;
+      }
+      #resultTitle {
+        overflow-wrap: anywhere;
+      }
+      .progress-block {
+        padding: 14px 16px;
+        background: var(--bg);
+        border-radius: 12px;
+        margin: 18px 0;
+        font-size: 13px;
+      }
+      #status {
+        display: block;
+        overflow-wrap: anywhere;
+      }
+      progress {
+        width: 100%;
+        height: 7px;
+        accent-color: var(--accent);
+        display: block;
+        margin-top: 12px;
+      }
+      progress[hidden] {
+        display: none;
+      }
+      .result-empty {
+        display: grid;
+        place-content: center;
+        min-height: 310px;
+        text-align: center;
+        color: var(--muted);
+      }
+      .result-empty .symbol {
+        font-size: 36px;
+        color: #78a28a;
+        margin-bottom: 14px;
+      }
+      .result-empty strong {
+        color: var(--ink);
+        margin-bottom: 8px;
+      }
+      .result-empty p {
+        font-size: 13px;
+        max-width: 300px;
+      }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+        margin: 18px 0 12px;
+      }
+      .toolbar a {
+        display: inline-block;
+        padding: 8px 12px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        text-decoration: none;
+        font-size: 13px;
+      }
+      .toolbar button {
+        font-size: 13px;
+      }
+      textarea {
+        width: 100%;
+        min-height: 350px;
+        resize: vertical;
+        border: 1px solid var(--line);
+        padding: 18px;
+        font-size: 15px;
+        line-height: 1.9;
+        color: var(--ink);
+        background: #fcfdfb;
+      }
+      #resultMeta {
+        margin-top: 12px;
+      }
+      .job-tools {
+        display: flex;
+        gap: 8px;
+        margin: 16px 0;
+      }
+      .job-tools input {
+        flex: 1;
+      }
+      .job-tools select {
+        width: 108px;
+      }
+      .jobs-header {
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 12px;
+      }
+      .jobrow {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px;
+        margin-bottom: 10px;
+        overflow-wrap: anywhere;
+      }
+      .jobrow.selected {
+        border-color: var(--accent);
+        background: #f8fbf9;
+      }
+      .job-heading {
+        display: flex;
+        align-items: start;
+        gap: 8px;
+        justify-content: space-between;
+      }
+      .job-title {
+        font-weight: 650;
+        font-size: 14px;
+        min-width: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      .job-title button {
+        text-align: left;
+        padding: 0;
+        background: none;
+        border: 0;
+        color: var(--accent);
+      }
+      .job-meta {
+        font-size: 11px;
+        color: var(--muted);
+        margin: 6px 0 10px;
+      }
+      .job-actions {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .btn-sm {
+        font-size: 12px;
+        padding: 5px 9px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        text-decoration: none;
+        background: white;
+      }
+      .danger {
+        color: var(--danger);
+      }
+      .job-error {
+        font-size: 12px;
+        color: var(--danger);
+        margin-top: 10px;
+        white-space: pre-wrap;
+      }
+      .badge {
+        font-size: 11px;
+        background: #eef1ef;
+        color: var(--muted);
+        border-radius: 20px;
+        padding: 3px 8px;
+        white-space: nowrap;
+      }
+      .badge.done {
+        background: var(--soft);
+        color: var(--accent);
+      }
+      .badge.running {
+        background: #edf3fd;
+        color: #355f97;
+      }
+      .badge.error {
+        background: #fceeee;
+        color: var(--danger);
+      }
+      .jobs-empty {
+        padding: 30px 10px;
+        text-align: center;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .service {
+        padding: 16px 0 30px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .service summary {
+        display: inline-block;
+      }
+      .service p {
+        margin: 10px 0 0;
+      }
+      .gpubar {
+        margin-top: 8px;
+      }
+      .gpubar.hot {
+        color: var(--danger);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .toast {
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--ink);
+        color: white;
+        border-radius: 12px;
+        padding: 12px 20px;
+        max-width: 90vw;
+        z-index: 20;
+        font-size: 13px;
+      }
+      .toast:empty {
+        display: none;
+      }
+      @media (max-width: 900px) {
+        .shell {
+          padding: 0 20px;
+        }
+        .workspace {
+          grid-template-columns: 1fr;
+        }
+        .result-section {
+          min-height: 440px;
+        }
+        .result-empty {
+          min-height: 240px;
+        }
+        .hero {
+          padding: 26px 0;
+        }
+        .top-note {
+          display: none;
+        }
+        .card {
+          padding: 22px;
+        }
+        .topbar {
+          padding: 20px 0;
+        }
+      }
+      @media (max-width: 380px) {
+        .shell {
+          padding: 0 12px;
+        }
+        .card {
+          padding: 18px 14px;
+        }
+        .form-pair {
+          grid-template-columns: 1fr;
+        }
+        .tab {
+          font-size: 12px;
+        }
+        .hero h1 {
+          font-size: 25px;
+        }
+        .job-tools {
+          flex-wrap: wrap;
+        }
+        .job-tools select {
+          width: 100%;
+        }
+      }
+      .reader-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: 16px 0;
+      }
+      .reader-controls input {
+        flex: 1;
+        min-width: 140px;
+      }
+      .reader-controls button {
+        font-size: 12px;
+      }
+      .reader-controls button[aria-pressed="true"] {
+        background: var(--soft);
+        border-color: var(--accent);
+      }
+      .segment-list {
+        max-height: 560px;
+        overflow: auto;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 0 16px;
+      }
+      .segment {
+        padding: 16px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .segment:last-child {
+        border: 0;
+      }
+      .segment-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .segment-time {
+        font-variant-numeric: tabular-nums;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .segment p {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        margin: 0;
+        line-height: 1.9;
+      }
+      mark {
+        background: #ffe7a3;
+        color: var(--ink);
+      }
+      .upload-info {
+        margin-top: 12px;
+        padding: 12px;
+        background: var(--bg);
+        border-radius: 10px;
+        font-size: 13px;
+      }
+      .upload-info button {
+        margin-top: 10px;
+      }
+      dialog {
+        width: min(560px, 90vw);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        color: var(--ink);
+        padding: 22px;
+      }
+      dialog::backdrop {
+        background: #172d2466;
+      }
+      dialog textarea {
+        min-height: 160px;
+        margin: 12px 0;
+      }
+      .reader-note {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .notes-output {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        max-height: 500px;
+        overflow: auto;
+        line-height: 1.9;
+        background: var(--bg);
+        border-radius: 12px;
+        padding: 16px;
+      }
+      .notes-output:empty {
+        display: none;
+      }
+      .notes-section {
+        border-top: 1px solid var(--line);
+        margin-top: 24px;
+        padding-top: 22px;
+      }
+      .cross-link {
+        font-size: 13px;
+        white-space: nowrap;
+      }
+      @media (max-width: 380px) {
+        .topbar {
+          flex-wrap: wrap;
+        }
+      }
+      .source-highlight {
+        background: #fff1c5;
+      }
+      .source-link {
+        margin: 0 3px;
+        color: var(--accent);
+      }
+      .source-link:focus {
+        outline: 2px solid var(--accent);
+      }
+      .reader-controls .favorite-filter {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        white-space: nowrap;
+      }
+      .reader-controls .favorite-filter input {
+        flex: none;
+        min-width: 0;
+        width: 16px;
+        height: 16px;
+        accent-color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#workspace">跳到工作區</a>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">≋</span>
+          <div>
+            <strong>Voice Notes</strong>
+            <div class="eyebrow">YOUR WORDS, IN WRITING</div>
+          </div>
+        </div>
+        <a
+          class="cross-link"
+          id="financeLink"
+          data-url="__SCRAPER_URL__"
+          data-port="__SCRAPER_PORT__"
+          >開啟 Finance Brief ↗</a
+        >
+      </header>
+      <div class="hero">
+        <h1>把聲音，變成可以帶走的文字。</h1>
+        <p>貼上連結或上傳音檔，讓逐字稿替你留住每一個重點。</p>
+      </div>
+      <main id="workspace" class="workspace">
+        <section class="card" aria-labelledby="inputTitle">
+          <h2 id="inputTitle">建立轉錄</h2>
+          <p class="hint">選擇來源，剩下的交給轉錄服務。</p>
+          <div class="tabs" role="tablist" aria-label="轉錄來源與任務">
+            <button
+              id="tab-url"
+              class="tab active"
+              data-tab="url"
+              role="tab"
+              aria-controls="panel-url"
+              aria-selected="true"
+              tabindex="0"
+            >
+              貼上連結</button
+            ><button
+              id="tab-file"
+              class="tab"
+              data-tab="file"
+              role="tab"
+              aria-controls="panel-file"
+              aria-selected="false"
+              tabindex="-1"
+            >
+              上傳檔案</button
+            ><button
+              id="tab-feed"
+              class="tab"
+              data-tab="feed"
+              role="tab"
+              aria-controls="panel-feed"
+              aria-selected="false"
+              tabindex="-1"
+            >
+              Podcast RSS</button
+            ><button
+              id="tab-jobs"
+              class="tab"
+              data-tab="jobs"
+              role="tab"
+              aria-controls="panel-jobs"
+              aria-selected="false"
+              tabindex="-1"
+            >
+              任務
+            </button>
+          </div>
+          <form
+            class="panel active"
+            id="panel-url"
+            role="tabpanel"
+            aria-labelledby="tab-url"
+            novalidate
+          >
+            <label for="url">YouTube / Podcast 單集網址</label
+            ><input
+              type="url"
+              id="url"
+              placeholder="https://www.youtube.com/watch?v=…"
+              autocomplete="off"
+            />
+            <p class="limits">支援影片、Podcast 單集與直接音訊連結。</p>
+            <div class="form-pair">
+              <div>
+                <label for="lang-url">音訊語言</label
+                ><select id="lang-url">
+                  __LANGOPTS__
+                </select>
+              </div>
+              <div>
+                <label for="topic-url"
+                  >標題 <span class="hint">（選填）</span></label
+                ><input
+                  type="text"
+                  id="topic-url"
+                  placeholder="例如：本週訪談"
+                />
+              </div>
+            </div>
+            <details class="advanced">
+              <summary>進階設定</summary>
+              <label for="batch-url">處理批次大小</label
+              ><select id="batch-url">
+                __BATCHOPTS__
+              </select>
+              <p class="limits">保留預設即可；較小的批次可降低記憶體用量。</p>
+            </details>
+            <p class="limits">每段音訊最長 __MAXMINUTES__ 分鐘。</p>
+            <button class="primary submit" type="submit" id="submit-url">
+              開始轉成文字
+            </button>
+            <div class="feedback" id="message-url" role="status"></div>
+          </form>
+          <form
+            class="panel"
+            id="panel-file"
+            role="tabpanel"
+            aria-labelledby="tab-file"
+            novalidate
+          >
+            <div class="dropzone" id="dropzone">
+              <span class="drop-icon" aria-hidden="true">↥</span
+              ><strong>拖曳音檔到這裡，或點擊選擇</strong
+              ><span class="hint">MP3、M4A、WAV、AAC、OGG、FLAC、MP4</span
+              ><input
+                type="file"
+                id="file"
+                aria-label="選擇音訊檔案"
+                accept=".m4a,.mp3,.wav,.aac,.ogg,.flac,.mp4"
+              />
+            </div>
+            <div id="fileName" class="file-name" role="status"></div>
+            <div class="form-pair">
+              <div>
+                <label for="lang-file">音訊語言</label
+                ><select id="lang-file">
+                  __LANGOPTS__
+                </select>
+              </div>
+              <div>
+                <label for="topic-file"
+                  >標題 <span class="hint">（選填）</span></label
+                ><input
+                  type="text"
+                  id="topic-file"
+                  placeholder="例如：本週訪談"
+                />
+              </div>
+            </div>
+            <details class="advanced">
+              <summary>進階設定</summary>
+              <label for="batch-file">處理批次大小</label
+              ><select id="batch-file">
+                __BATCHOPTS__
+              </select>
+              <p class="limits">保留預設即可；較小的批次可降低記憶體用量。</p>
+            </details>
+            <p class="limits">
+              每段音訊最長 __MAXMINUTES__ 分鐘，單檔上限 __MAXMB__ MB。
+            </p>
+            <button class="primary submit" type="submit" id="submit-file">
+              上傳並轉成文字
+            </button>
+            <div id="uploadInfo" class="upload-info" hidden>
+              <span id="uploadStatus" role="status"></span
+              ><progress
+                id="uploadProgress"
+                max="100"
+                value="0"
+                aria-label="檔案上傳進度"
+              ></progress
+              ><button id="cancelUpload" type="button">取消上傳</button>
+            </div>
+            <div class="feedback" id="message-file" role="status"></div>
+          </form>
+          <form
+            class="panel"
+            id="panel-feed"
+            role="tabpanel"
+            aria-labelledby="tab-feed"
+            novalidate
+          >
+            <label for="feed">Podcast RSS 網址</label
+            ><input
+              type="url"
+              id="feed"
+              placeholder="https://example.com/feed.xml"
+            /><label for="feedLimit">要轉錄幾集？</label
+            ><input
+              type="number"
+              id="feedLimit"
+              value="__DEFAULTFEED__"
+              min="1"
+              max="__MAXFEED__"
+            />
+            <p class="limits">
+              由新到舊，最多 __MAXFEED__ 集。每集各自建立任務。
+            </p>
+            <label for="lang-feed">音訊語言</label
+            ><select id="lang-feed">
+              __LANGOPTS__
+            </select>
+            <details class="advanced">
+              <summary>進階設定</summary>
+              <label for="batch-feed">處理批次大小</label
+              ><select id="batch-feed">
+                __BATCHOPTS__
+              </select>
+              <p class="limits">保留預設即可；較小的批次可降低記憶體用量。</p>
+            </details>
+            <p class="limits">每段音訊最長 __MAXMINUTES__ 分鐘。</p>
+            <button class="primary submit" type="submit" id="submit-feed">
+              建立 Podcast 轉錄
+            </button>
+            <div class="feedback" id="message-feed" role="status"></div>
+            <div id="feedStatus" class="feedback" role="status"></div>
+          </form>
+          <section
+            class="panel"
+            id="panel-jobs"
+            role="tabpanel"
+            aria-labelledby="tab-jobs"
+          >
+            <p class="hint">
+              近 __WINDOW__ 小時的任務，每 5
+              秒更新。處理中的任務可在重新整理後繼續查看。
+            </p>
+            <div class="reader-controls">
+              <select id="jobScope" aria-label="任務時間範圍">
+                <option value="recent">近期任務</option>
+                <option value="all">全部歷史（搜尋逐字稿）</option></select
+              ><label class="favorite-filter"
+                ><input id="favoriteOnly" type="checkbox" />只看收藏</label
+              ><input
+                id="tagFilter"
+                type="search"
+                aria-label="標籤篩選"
+                placeholder="標籤篩選（完整標籤）"
+              />
+            </div>
+            <div class="job-tools">
+              <input
+                type="search"
+                id="jobSearch"
+                aria-label="搜尋任務"
+                placeholder="搜尋標題…"
+              /><select id="jobFilter" aria-label="任務狀態">
+                <option value="all">全部狀態</option>
+                <option value="active">處理中</option>
+                <option value="done">已完成</option>
+                <option value="error">未完成</option>
+              </select>
+            </div>
+            <div id="jobsList" aria-label="任務清單">載入中…</div>
+            <div id="libraryPages" class="toolbar" hidden>
+              <button id="previousJobs">上一頁</button
+              ><span id="libraryCount"></span
+              ><button id="nextJobs">下一頁</button>
+            </div>
+            <button id="refreshJobs" type="button">重新整理任務</button>
+            <details class="advanced">
+              <summary>管理排隊任務</summary>
+              <p class="hint">正在轉錄的任務會繼續執行。</p>
+              <button class="danger" onclick="cancelAll()">
+                取消所有排隊中的任務
+              </button>
+            </details>
+            <div id="cancelMsg" class="feedback" role="status"></div>
+          </section>
+        </section>
+        <section
+          class="card result-section"
+          id="resultSection"
+          aria-labelledby="resultTitle"
+        >
+          <div class="result-top">
+            <h2 id="resultTitle">你的逐字稿</h2>
+            <span class="pill" id="resultBadge">等待開始</span>
+          </div>
+          <p class="hint">在這裡閱讀、複製，或下載成你需要的格式。</p>
+          <div class="progress-block">
+            <span id="status" role="status" aria-live="polite"
+              >準備好音檔或連結，就可以開始。</span
+            ><progress
+              id="progress"
+              max="100"
+              aria-label="轉錄進度"
+              hidden
+            ></progress
+            ><button id="resumePoll" class="btn-sm" hidden>重新查詢進度</button>
+          </div>
+          <div class="result-empty" id="resultEmpty">
+            <span class="symbol" aria-hidden="true">≋</span
+            ><strong>讓每一句話，都有跡可循</strong>
+            <p>
+              完成後，逐字稿會出現在這裡。你也可以從「任務」開啟先前的結果。
+            </p>
+          </div>
+          <div id="resultContent" hidden>
+            <div class="toolbar">
+              <button id="copyResult">複製全文</button
+              ><button id="downloadText">下載 TXT</button
+              ><a id="exportSrt">SRT 字幕</a><a id="exportMarkdown">Markdown</a
+              ><a id="exportJson">JSON</a>
+            </div>
+            <div
+              class="reader-controls"
+              role="group"
+              aria-label="逐字稿閱讀模式"
+            >
+              <button id="timelineMode" aria-pressed="true">時間軸</button
+              ><button id="textMode" aria-pressed="false">純文字</button>
+            </div>
+            <div class="reader-controls">
+              <input
+                type="search"
+                id="transcriptSearch"
+                aria-label="搜尋逐字稿"
+                placeholder="搜尋逐字稿內容…"
+              /><button id="clearTranscriptSearch">清除搜尋</button
+              ><button id="previousMatch" aria-label="上一個符合結果">
+                上一個</button
+              ><button id="nextMatch" aria-label="下一個符合結果">
+                下一個
+              </button>
+            </div>
+            <p id="searchSummary" class="reader-note" role="status"></p>
+            <div
+              id="segments"
+              class="segment-list"
+              aria-label="時間軸段落"
+            ></div>
+            <textarea id="result" readonly aria-label="逐字稿內容"></textarea>
+            <p class="meta" id="resultMeta"></p>
+            <section class="notes-section" aria-labelledby="notesTitle">
+              <h3 id="notesTitle">AI 整理</h3>
+              <p class="hint" id="notesConfig">
+                AI 整理可能有誤，請對照原始逐字稿。
+              </p>
+              <div class="reader-controls">
+                <select id="notesMode" aria-label="AI 整理方式">
+                  <option value="summary">重點摘要</option>
+                  <option value="minutes">會議紀錄</option>
+                  <option value="actions">待辦事項</option></select
+                ><button id="generateNotes">產生整理</button
+                ><button id="refreshNotes">重新載入整理</button>
+              </div>
+              <p id="notesStatus" role="status" class="hint"></p>
+              <label for="noteInstruction">整理偏好（選填）</label
+              ><input
+                id="noteInstruction"
+                type="text"
+                maxlength="1000"
+                placeholder="例如：只整理投資相關內容"
+              />
+              <div class="toolbar">
+                <button id="regenerateNotes">重新產生</button
+                ><button id="editNotes">編輯我的版本</button>
+              </div>
+              <label for="noteVersion">查看版本</label
+              ><select id="noteVersion">
+                <option value="current">目前版本（含我的修正）</option>
+                <option value="ai">目前 AI 原版</option>
+                <option value="original">最初 AI 原版</option>
+              </select>
+              <p id="noteReferencesHint" class="hint"></p>
+              <div id="notesText" class="notes-output"></div>
+              <div id="notesDownloads" class="toolbar" hidden>
+                <a id="notesMarkdown">下載整理 Markdown</a
+                ><a id="notesJson">下載整理 JSON</a>
+              </div>
+            </section>
+          </div>
+        </section>
+      </main>
+      <details class="service">
+        <summary>服務狀態與模型資訊</summary>
+        <p>faster-whisper __MODEL__ · __DEVICE__ · 預設批次 __BATCH__</p>
+        <button id="enableNotifications" type="button">開啟完成通知</button>
+        <p id="notificationStatus" role="status"></p>
+        <div id="gpu" class="gpubar">讀取服務狀態中…</div>
+      </details>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+    <dialog id="copyDialog" aria-labelledby="copyTitle">
+      <h2 id="copyTitle">複製這個段落</h2>
+      <p class="hint">請按 Ctrl+C（Mac：⌘C）複製已選取的文字。</p>
+      <textarea
+        id="copySegmentText"
+        readonly
+        aria-label="待複製段落"
+      ></textarea>
+      <form method="dialog"><button>關閉</button></form>
+    </dialog>
+    <dialog id="jobEditDialog" aria-labelledby="jobEditTitle">
+      <h2 id="jobEditTitle">名稱與標籤</h2>
+      <form id="jobEditForm">
+        <label for="jobTitleEdit">任務名稱</label
+        ><input type="text" id="jobTitleEdit" maxlength="200" required /><label
+          for="jobTagsEdit"
+          >標籤（逗號分隔）</label
+        ><input type="text" id="jobTagsEdit" />
+        <p id="jobEditStatus" role="status"></p>
+        <div class="toolbar">
+          <button id="saveJobEdit">儲存任務資訊</button
+          ><button type="button" id="cancelJobEdit">取消</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="notesEditDialog" aria-labelledby="notesEditTitle">
+      <h2 id="notesEditTitle">我的修正版</h2>
+      <p class="hint">AI 原版會保留；請保留適用的 [S1] 等原文引用。</p>
+      <form id="notesEditForm">
+        <textarea
+          id="notesEditText"
+          aria-label="整理修正版"
+          maxlength="50000"
+        ></textarea>
+        <p id="notesEditStatus" role="status"></p>
+        <div class="toolbar">
+          <button id="saveNotesEdit">儲存修正版</button
+          ><button type="button" id="cancelNotesEdit">取消</button>
+        </div>
+      </form>
+    </dialog>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const statusEl = $("status"),
+        resultEl = $("result");
+      let activeJob = null,
+        pollTimer = null,
+        pollVersion = 0,
+        jobsTimer = null,
+        jobs = [],
+        jobsLoading = false,
+        jobsSignature = "",
+        toastTimer;
+      let currentTab = "url",
+        readingMode = "timeline",
+        segments = [],
+        matchIndex = 0,
+        uploadRequest = null,
+        notificationsEnabled = false;
+      const stateKey = "voice-notes.workspace.v1",
+        baseTitle = document.title;
+      const labels = {
+        queued: "排隊中",
+        running: "轉錄中",
+        done: "已完成",
+        error: "未完成",
+      };
+      function toast(message) {
+        $("toast").textContent = message;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => ($("toast").textContent = ""), 4500);
+      }
+      function switchTab(key, focus = false) {
+        currentTab = key;
+        saveWorkspace();
+        document.querySelectorAll(".tab").forEach((t) => {
+          const selected = t.dataset.tab === key;
+          t.classList.toggle("active", selected);
+          t.setAttribute("aria-selected", selected);
+          t.tabIndex = selected ? 0 : -1;
+          if (selected && focus) t.focus();
+        });
+        document
+          .querySelectorAll(".panel")
+          .forEach((p) =>
+            p.classList.toggle("active", p.id === "panel-" + key),
+          );
+        clearInterval(jobsTimer);
+        if (key === "jobs") {
+          renderJobs();
+          jobsTimer = setInterval(renderJobs, 5000);
+        }
+      }
+      const tabs = [...document.querySelectorAll(".tab")];
+      tabs.forEach((t, i) => {
+        t.onclick = () => switchTab(t.dataset.tab);
+        t.onkeydown = (e) => {
+          let n;
+          if (e.key === "ArrowRight") n = (i + 1) % tabs.length;
+          if (e.key === "ArrowLeft") n = (i + tabs.length - 1) % tabs.length;
+          if (e.key === "Home") n = 0;
+          if (e.key === "End") n = tabs.length - 1;
+          if (n != null) {
+            e.preventDefault();
+            switchTab(tabs[n].dataset.tab, true);
+          }
+        };
+      });
+      async function api(path, options) {
+        const r = await fetch(path, options);
+        let d;
+        try {
+          d = await r.json();
+        } catch {
+          throw new Error("服務暫時無法回應，請稍後重試。");
+        }
+        if (!r.ok) {
+          const detail = d.detail;
+          const error = new Error(
+            typeof detail === "string"
+              ? detail
+              : Array.isArray(detail)
+                ? detail.map((x) => x.msg).join("；")
+                : `請求失敗（${r.status}），請稍後重試。`,
+          );
+          error.status = r.status;
+          throw error;
+        }
+        return d;
+      }
+      function validUrl(value) {
+        try {
+          return ["https:", "http:"].includes(new URL(value).protocol);
+        } catch {
+          return false;
+        }
+      }
+      function formError(key, message, field) {
+        $("message-" + key).textContent = message;
+        statusEl.textContent = message;
+        if (field) $(field).focus();
+      }
+      function fileDescription() {
+        const f = $("file").files[0];
+        $("fileName").textContent = f
+          ? `${f.name} · ${(f.size / 1024 / 1024).toFixed(1)} MB`
+          : "";
+      }
+      $("file").onchange = fileDescription;
+      const dropzone = $("dropzone");
+      ["dragenter", "dragover"].forEach((name) =>
+        dropzone.addEventListener(name, (e) => {
+          e.preventDefault();
+          dropzone.classList.add("drag");
+        }),
+      );
+      ["dragleave", "drop"].forEach((name) =>
+        dropzone.addEventListener(name, () =>
+          dropzone.classList.remove("drag"),
+        ),
+      );
+      dropzone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        if (uploadRequest) return;
+        if (e.dataTransfer.files.length !== 1) {
+          formError("file", "一次請選擇一個音訊檔案。", "file");
+          return;
+        }
+        $("file").files = e.dataTransfer.files;
+        fileDescription();
+      });
+      for (const key of ["url", "file", "feed"])
+        $("panel-" + key).onsubmit = (e) => {
+          e.preventDefault();
+          submit(key);
+        };
+      async function submit(key) {
+        const button = $("submit-" + key);
+        if (button.disabled) return;
+        $("message-" + key).textContent = "";
+        const fd = new FormData();
+        if (key === "file") {
+          const f = $("file").files[0];
+          if (!f) return formError(key, "請選擇檔案", "file");
+          if (!/\.(m4a|mp3|wav|aac|ogg|flac|mp4)$/i.test(f.name))
+            return formError(key, "請選擇支援的音訊或影片格式。", "file");
+          if (f.size === 0)
+            return formError(key, "檔案是空的，請重新選擇。", "file");
+          if (f.size > __MAXBYTES__)
+            return formError(
+              key,
+              "檔案超過 __MAXMB__ MB 上限，請先壓縮或分段。",
+              "file",
+            );
+          fd.append("file", f);
+        } else {
+          const value = $(key).value.trim();
+          if (!value)
+            return formError(
+              key,
+              key === "url" ? "請輸入網址" : "請輸入 RSS 網址",
+              key,
+            );
+          if (!validUrl(value))
+            return formError(key, "請輸入完整的 http 或 https 網址。", key);
+          fd.append(key === "feed" ? "feed_url" : "url", value);
+        }
+        if (key === "feed") {
+          const limit = Number($("feedLimit").value);
+          if (!Number.isInteger(limit) || limit < 1 || limit > __MAXFEED__)
+            return formError(
+              key,
+              "請輸入 1 到 __MAXFEED__ 之間的集數。",
+              "feedLimit",
+            );
+          fd.append("limit", limit);
+        } else fd.append("topic", $("topic-" + key).value.trim());
+        fd.append("language", $("lang-" + key).value);
+        fd.append("batch_size", $("batch-" + key).value);
+        const label = button.textContent;
+        button.disabled = true;
+        button.textContent = key === "file" ? "上傳中，請稍候…" : "建立任務中…";
+        $("message-" + key).textContent =
+          key === "file" ? "正在上傳，完成前請保持此頁開啟。" : "正在建立任務…";
+        try {
+          const d =
+            key === "file"
+              ? await uploadFile(fd)
+              : await api("/transcribe_" + key, { method: "POST", body: fd });
+          $("message-" + key).textContent =
+            "任務已建立，可在「任務」查看進度。";
+          if (key === "feed") {
+            $("feedStatus").textContent = d.count
+              ? `已排入 ${d.count} 集，到「任務」查看各集進度。`
+              : "這個 RSS 沒有可轉錄的音訊集數。";
+          } else {
+            pollJob(d.job_id);
+            $("resultSection").scrollIntoView({
+              behavior: "smooth",
+              block: "nearest",
+            });
+          }
+        } catch (e) {
+          formError(key, e.message);
+        } finally {
+          button.disabled = false;
+          button.textContent = label;
+        }
+      }
+      function jobStage(j) {
+        const names = {
+          queued: "排隊中",
+          starting: "準備中",
+          downloading: "下載音訊中",
+          validating: "檢查音訊中",
+          transcribing: "轉錄中",
+          saving: "儲存逐字稿中",
+          done: "已完成",
+        };
+        return (
+          (names[j.stage] || labels[j.status] || "處理中") +
+          (j.progress == null ? "…" : ` · ${j.progress}%`)
+        );
+      }
+      function duration(value) {
+        const sec = Math.max(0, Math.round(Number(value) || 0));
+        return `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
+      }
+      function showResult(d, id) {
+        $("resultTitle").textContent = d.topic || "你的逐字稿";
+        $("resultBadge").textContent = "已完成";
+        statusEl.textContent = `轉錄完成 · ${d.language || "自動偵測"} · ${duration(d.duration)}`;
+        $("progress").hidden = true;
+        $("resultEmpty").hidden = true;
+        $("resultContent").hidden = false;
+        resultEl.value = d.text || "";
+        loadNotes(id);
+        segments = parseSrt(d.srt);
+        renderTranscript();
+        $("resultMeta").textContent =
+          `${(d.text || "").length.toLocaleString()} 字元 · 原始逐字稿 · SRT 下載包含時間軸`;
+        for (const [el, format] of [
+          ["exportSrt", "srt"],
+          ["exportMarkdown", "markdown"],
+          ["exportJson", "json"],
+        ])
+          $(el).href =
+            "/job/" + encodeURIComponent(id) + "/export?format=" + format;
+      }
+      function pollJob(id) {
+        resetNotes();
+        clearTimeout(pollTimer);
+        const version = ++pollVersion;
+        activeJob = id;
+        saveWorkspace();
+        document.title = "處理中 · Voice Notes";
+        $("transcriptSearch").value = "";
+        matchIndex = 0;
+        segments = [];
+        $("resumePoll").hidden = true;
+        $("resultContent").hidden = true;
+        $("resultEmpty").hidden = false;
+        $("resultTitle").textContent = "你的逐字稿";
+        $("resultBadge").textContent = "處理中";
+        statusEl.textContent = "正在取得任務進度…";
+        $("progress").hidden = false;
+        $("progress").removeAttribute("value");
+        resultEl.value = "";
+        drawJobs(true);
+        let seenPending = false;
+        const tick = async () => {
+          try {
+            const d = await api("/job/" + encodeURIComponent(id));
+            if (version !== pollVersion) return;
+            $("resultTitle").textContent = d.topic || "你的逐字稿";
+            $("resultBadge").textContent = labels[d.status] || "處理中";
+            if (d.status === "done") {
+              showResult(d, id);
+              document.title = "✓ 轉錄完成 · Voice Notes";
+              if (seenPending) notifyFinished(d);
+              return;
+            }
+            if (d.status === "error") {
+              document.title = "轉錄未完成 · Voice Notes";
+              statusEl.textContent =
+                "任務處理失敗：" +
+                (d.error || "未知錯誤") +
+                (d.retry_hint ? " · " + d.retry_hint : "") +
+                "。可到「任務」重試。";
+              $("progress").hidden = true;
+              return;
+            }
+            seenPending = true;
+            statusEl.textContent =
+              d.status === "queued"
+                ? "排隊中，輪到這個任務後會自動開始。"
+                : jobStage(d);
+            if (d.progress == null) $("progress").removeAttribute("value");
+            else $("progress").value = d.progress;
+            pollTimer = setTimeout(tick, 3000);
+          } catch (e) {
+            if (version !== pollVersion) return;
+            if (e.status === 404) {
+              activeJob = null;
+              resetNotes();
+              saveWorkspace();
+              statusEl.textContent =
+                "這個任務已不存在，請從「任務」選擇其他項目。";
+              $("progress").hidden = true;
+              $("resultBadge").textContent = "找不到任務";
+              document.title = baseTitle;
+              return;
+            }
+            statusEl.textContent = "查詢失敗：" + e.message;
+            $("progress").hidden = true;
+            $("resumePoll").hidden = false;
+            $("resultBadge").textContent = "連線中斷";
+          }
+        };
+        tick();
+      }
+      $("resumePoll").onclick = () => activeJob && pollJob(activeJob);
+      function viewJobResult(id) {
+        pollJob(id);
+        $("resultSection").scrollIntoView({
+          behavior: "smooth",
+          block: "nearest",
+        });
+      }
+      $("copyResult").onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(resultEl.value);
+          toast("已複製全文");
+        } catch {
+          readingMode = "text";
+          saveWorkspace();
+          renderTranscript();
+          resultEl.focus();
+          resultEl.select();
+          toast("請按 Ctrl+C（Mac：⌘C）複製已選取的文字。");
+        }
+      };
+      $("downloadText").onclick = () => {
+        const url = URL.createObjectURL(
+          new Blob([resultEl.value], { type: "text/plain;charset=utf-8" }),
+        );
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "transcript.txt";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+      function el(tag, className, text) {
+        const n = document.createElement(tag);
+        if (className) n.className = className;
+        if (text != null) n.textContent = text;
+        return n;
+      }
+      function action(label, fn, danger = false) {
+        const b = el("button", "btn-sm" + (danger ? " danger" : ""), label);
+        b.onclick = async (e) => {
+          e.stopPropagation();
+          b.disabled = true;
+          try {
+            await fn();
+            await renderJobs();
+          } catch (err) {
+            toast(err.message);
+          } finally {
+            b.disabled = false;
+          }
+        };
+        return b;
+      }
+      function drawJobs(force = false) {
+        const query = $("jobSearch").value.trim().toLowerCase(),
+          filter = $("jobFilter").value;
+        const signature = JSON.stringify([
+          jobs,
+          query,
+          filter,
+          activeJob,
+          libraryQuery,
+        ]);
+        if (!force && signature === jobsSignature) return;
+        jobsSignature = signature;
+        const box = $("jobsList");
+        box.replaceChildren();
+        box.appendChild(
+          el(
+            "div",
+            "jobs-header",
+            `共 ${jobs.length} 筆 · ${jobs.filter((j) => j.status === "queued").length} 筆排隊中`,
+          ),
+        );
+        const visible = jobs.filter(
+          (j) =>
+            (usesLibrary()
+              ? libraryQuery === query
+              : (j.topic || j.id).toLowerCase().includes(query)) &&
+            (filter === "all" ||
+              (filter === "active"
+                ? ["running", "queued"].includes(j.status)
+                : j.status === filter)),
+        );
+        if (!visible.length) {
+          box.appendChild(
+            el(
+              "div",
+              "jobs-empty",
+              jobs.length || usesLibrary()
+                ? "沒有符合條件的任務。試試其他關鍵字或狀態。"
+                : "還沒有任務。貼上連結或上傳音檔，建立第一份逐字稿。",
+            ),
+          );
+          return;
+        }
+        visible.forEach((j) => {
+          const row = el(
+              "div",
+              "jobrow" + (j.id === activeJob ? " selected" : ""),
+            ),
+            heading = el("div", "job-heading"),
+            title = el("div", "job-title");
+          const open = el("button", "", j.topic || "未命名轉錄");
+          open.onclick = () => viewJobResult(j.id);
+          title.appendChild(open);
+          heading.append(
+            title,
+            el(
+              "span",
+              "badge " + j.status,
+              j.status === "running"
+                ? jobStage(j)
+                : labels[j.status] || j.status,
+            ),
+          );
+          row.appendChild(heading);
+          const when = new Date(j.created_at);
+          const time = Number.isNaN(when.getTime())
+            ? ""
+            : when.toLocaleString("zh-TW", {
+                month: "short",
+                day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              });
+          row.appendChild(
+            el(
+              "div",
+              "job-meta",
+              ({ file: "檔案上傳", url: "連結", feed: "Podcast" }[j.type] ||
+                "轉錄") +
+                " · " +
+                time,
+            ),
+          );
+          const actions = el("div", "job-actions");
+          actions.appendChild(
+            action(j.favorite ? "取消收藏" : "收藏任務", () =>
+              api("/job/" + encodeURIComponent(j.id) + "/library", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ favorite: !j.favorite }),
+              }),
+            ),
+          );
+          actions.appendChild(action("名稱與標籤", () => editJob(j)));
+          if ((j.tags || []).length)
+            row.appendChild(
+              el("p", "hint", j.tags.map((t) => "#" + t).join(" ")),
+            );
+          if (j.status === "done") {
+            actions.appendChild(
+              action("閱讀逐字稿", () => viewJobResult(j.id)),
+            );
+            for (const [format, label] of [
+              ["json", "JSON"],
+              ["markdown", "Markdown"],
+              ["srt", "SRT"],
+            ]) {
+              const a = el("a", "btn-sm", label);
+              a.href =
+                "/job/" + encodeURIComponent(j.id) + "/export?format=" + format;
+              actions.appendChild(a);
+            }
+          } else if (j.status === "queued")
+            actions.appendChild(
+              action("取消", () =>
+                api("/job/" + encodeURIComponent(j.id) + "/cancel", {
+                  method: "POST",
+                }),
+              ),
+            );
+          else if (j.status === "error") {
+            actions.appendChild(
+              action("重試", async () => {
+                const d = await api(
+                  "/job/" + encodeURIComponent(j.id) + "/retry",
+                  { method: "POST" },
+                );
+                pollJob(d.job_id || j.id);
+              }),
+            );
+          }
+          if (j.status !== "running")
+            actions.appendChild(
+              action(
+                "刪除",
+                async () => {
+                  if (
+                    !confirm("確定刪除這個任務與對應的逐字稿？此操作無法復原。")
+                  )
+                    return;
+                  await api("/job/" + encodeURIComponent(j.id), {
+                    method: "DELETE",
+                  });
+                  if (activeJob === j.id) {
+                    clearTimeout(pollTimer);
+                    ++pollVersion;
+                    activeJob = null;
+                    resetNotes();
+                    saveWorkspace();
+                    document.title = baseTitle;
+                    $("resultContent").hidden = true;
+                    $("resultEmpty").hidden = false;
+                    $("progress").hidden = true;
+                    $("resumePoll").hidden = true;
+                    $("resultTitle").textContent = "你的逐字稿";
+                    $("resultBadge").textContent = "等待開始";
+                    statusEl.textContent = "任務已刪除。";
+                    resultEl.value = "";
+                  }
+                },
+                true,
+              ),
+            );
+          row.appendChild(actions);
+          if (j.status === "error")
+            row.appendChild(
+              el(
+                "div",
+                "job-error",
+                (j.error || "") + (j.retry_hint ? " · " + j.retry_hint : ""),
+              ),
+            );
+          box.appendChild(row);
+        });
+      }
+      async function renderJobs() {
+        $("jobSearch").placeholder = usesLibrary()
+          ? "搜尋標題、逐字稿或標籤…"
+          : "搜尋標題…";
+        const version = ++jobsQueryVersion,
+          query = $("jobSearch").value.trim().toLowerCase();
+        try {
+          const params = new URLSearchParams({
+            q: query,
+            tag: $("tagFilter").value.trim(),
+            favorite: String($("favoriteOnly").checked),
+            status: $("jobFilter").value,
+            page: String(libraryPage),
+          });
+          const d = await api(usesLibrary() ? "/library?" + params : "/jobs");
+          if (version !== jobsQueryVersion) return;
+          jobs = d.jobs;
+          libraryQuery = query;
+          libraryTotal = d.total || 0;
+          $("libraryPages").hidden = !usesLibrary();
+          $("libraryCount").textContent =
+            `第 ${libraryPage} 頁 · 共 ${libraryTotal} 筆`;
+          $("previousJobs").disabled = libraryPage <= 1;
+          $("nextJobs").disabled = libraryPage * 50 >= libraryTotal;
+          drawJobs();
+        } catch (e) {
+          if (version !== jobsQueryVersion) return;
+          jobsSignature = "";
+          $("jobsList").textContent =
+            "載入失敗：" + e.message + " 點「重新整理任務」再試一次。";
+        }
+      }
+      $("jobSearch").oninput = () => {
+        saveWorkspace();
+        if (usesLibrary()) {
+          clearTimeout(libraryTimer);
+          libraryTimer = setTimeout(changeLibrary, 250);
+        } else drawJobs();
+      };
+      $("jobFilter").onchange = () => {
+        saveWorkspace();
+        if (usesLibrary()) changeLibrary();
+        else drawJobs();
+      };
+      $("refreshJobs").onclick = () => renderJobs();
+      async function cancelAll() {
+        if (!confirm("確定取消所有排隊中的任務？正在轉錄的任務會繼續。"))
+          return;
+        try {
+          const d = await api("/jobs/cancel-all", { method: "POST" });
+          $("cancelMsg").textContent = d.message;
+          await renderJobs();
+        } catch (e) {
+          $("cancelMsg").textContent = "取消失敗：" + e.message;
+        }
+      }
+      async function pollGpu() {
+        try {
+          const d = await api("/gpu");
+          if (!d.available) {
+            $("gpu").textContent =
+              "GPU 資訊暫時無法取得；轉錄狀態請見任務進度。";
+            return;
+          }
+          $("gpu").textContent =
+            `GPU 使用率 ${d.util}% · 記憶體 ${Math.round(d.mem_used)} / ${Math.round(d.mem_total)} MiB · 溫度 ${Math.round(d.temp)}°C`;
+          $("gpu").className = "gpubar" + (d.temp >= 85 ? " hot" : "");
+        } catch {
+          $("gpu").textContent = "服務狀態暫時無法取得。";
+        }
+      }
+      const service = document.querySelector(".service");
+      let gpuTimer;
+      service.addEventListener("toggle", () => {
+        clearInterval(gpuTimer);
+        if (service.open) {
+          pollGpu();
+          gpuTimer = setInterval(pollGpu, 5000);
+        }
+      });
+      function saveWorkspace() {
+        try {
+          const url = new URL(location.href);
+          if (activeJob) url.searchParams.set("job", activeJob);
+          else url.searchParams.delete("job");
+          history.replaceState(null, "", url);
+        } catch {}
+
+        try {
+          localStorage.setItem(
+            stateKey,
+            JSON.stringify({
+              tab: currentTab,
+              job: activeJob,
+              query: $("jobSearch").value,
+              filter: $("jobFilter").value,
+              mode: readingMode,
+              scope: $("jobScope").value,
+              favorite: $("favoriteOnly").checked,
+              tag: $("tagFilter").value,
+              notifications: notificationsEnabled,
+            }),
+          );
+        } catch {
+          /* Storage may be disabled; the workspace still works. */
+        }
+      }
+      function parseSrt(srt) {
+        if (typeof srt !== "string") return [];
+        return srt
+          .replace(/\r/g, "")
+          .trim()
+          .split(/\n\s*\n/)
+          .flatMap((block) => {
+            const lines = block.split("\n");
+            const index = lines.findIndex((line) =>
+              /^\d{2,}:\d{2}:\d{2}[,.]\d{3}\s+-->\s+\d{2,}:\d{2}:\d{2}[,.]\d{3}/.test(
+                line,
+              ),
+            );
+            if (index < 0 || index === lines.length - 1) return [];
+            return [
+              {
+                time: lines[index].replaceAll(",", "."),
+                text: lines.slice(index + 1).join("\n"),
+              },
+            ];
+          });
+      }
+      function highlighted(text, query) {
+        const fragment = document.createDocumentFragment();
+        let cursor = 0;
+        const lower = text.toLowerCase(),
+          needle = query.toLowerCase();
+        while (needle) {
+          const i = lower.indexOf(needle, cursor);
+          if (i < 0) break;
+          fragment.append(
+            document.createTextNode(text.slice(cursor, i)),
+            el("mark", "", text.slice(i, i + query.length)),
+          );
+          cursor = i + query.length;
+        }
+        fragment.append(document.createTextNode(text.slice(cursor)));
+        return fragment;
+      }
+      function textMatches(query) {
+        const matches = [],
+          text = resultEl.value.toLowerCase(),
+          needle = query.toLowerCase();
+        if (!needle) return matches;
+        let i = 0;
+        while ((i = text.indexOf(needle, i)) !== -1) {
+          matches.push(i);
+          i += needle.length;
+        }
+        return matches;
+      }
+      function renderTranscript() {
+        const timeline = readingMode === "timeline" && segments.length > 0,
+          query = $("transcriptSearch").value.trim();
+        $("timelineMode").disabled = !segments.length;
+        $("timelineMode").setAttribute("aria-pressed", String(timeline));
+        $("textMode").setAttribute("aria-pressed", String(!timeline));
+        $("segments").hidden = !timeline;
+        resultEl.hidden = timeline;
+        $("segments").replaceChildren();
+        $("previousMatch").hidden = timeline;
+        $("nextMatch").hidden = timeline;
+        if (timeline) {
+          const visible = segments.filter((s) =>
+            s.text.toLowerCase().includes(query.toLowerCase()),
+          );
+          $("searchSummary").textContent = query
+            ? `${visible.length} / ${segments.length} 段符合搜尋`
+            : `共 ${segments.length} 個時間軸段落`;
+          if (!visible.length)
+            $("segments").appendChild(
+              el(
+                "p",
+                "jobs-empty",
+                "找不到符合的段落，請換個關鍵字或清除搜尋。",
+              ),
+            );
+          visible.forEach((s) => {
+            const row = el("article", "segment"),
+              head = el("div", "segment-head"),
+              copy = el("button", "btn-sm", "複製這段");
+            copy.onclick = async () => {
+              try {
+                await navigator.clipboard.writeText(s.text);
+                toast("已複製段落");
+              } catch {
+                $("copySegmentText").value = s.text;
+                $("copyDialog").showModal();
+                $("copySegmentText").focus();
+                $("copySegmentText").select();
+              }
+            };
+            head.append(el("span", "segment-time", s.time), copy);
+            const text = el("p");
+            text.append(highlighted(s.text, query));
+            row.append(head, text);
+            $("segments").appendChild(row);
+          });
+        } else {
+          const matches = textMatches(query);
+          matchIndex = matches.length
+            ? ((matchIndex % matches.length) + matches.length) % matches.length
+            : 0;
+          $("previousMatch").disabled = !matches.length;
+          $("nextMatch").disabled = !matches.length;
+          $("searchSummary").textContent =
+            (segments.length
+              ? ""
+              : "這份逐字稿沒有可用的時間軸，已顯示純文字。 ") +
+            (query
+              ? matches.length
+                ? `第 ${matchIndex + 1} / ${matches.length} 個符合結果`
+                : "找不到符合的文字。"
+              : "");
+          if (matches.length)
+            resultEl.setSelectionRange(
+              matches[matchIndex],
+              matches[matchIndex] + query.length,
+            );
+          else resultEl.setSelectionRange(0, 0);
+        }
+      }
+      $("timelineMode").onclick = () => {
+        readingMode = "timeline";
+        matchIndex = 0;
+        saveWorkspace();
+        renderTranscript();
+      };
+      $("textMode").onclick = () => {
+        readingMode = "text";
+        matchIndex = 0;
+        saveWorkspace();
+        renderTranscript();
+      };
+      $("transcriptSearch").oninput = () => {
+        matchIndex = 0;
+        renderTranscript();
+      };
+      $("clearTranscriptSearch").onclick = () => {
+        $("transcriptSearch").value = "";
+        matchIndex = 0;
+        renderTranscript();
+        $("transcriptSearch").focus();
+      };
+      $("previousMatch").onclick = () => {
+        matchIndex--;
+        renderTranscript();
+        resultEl.focus();
+      };
+      $("nextMatch").onclick = () => {
+        matchIndex++;
+        renderTranscript();
+        resultEl.focus();
+      };
+      function uploadFile(fd) {
+        return new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          uploadRequest = xhr;
+          $("file").disabled = true;
+          $("uploadInfo").hidden = false;
+          $("uploadProgress").value = 0;
+          $("uploadStatus").textContent = "準備上傳…";
+          $("cancelUpload").disabled = false;
+          function cleanup() {
+            if (uploadRequest === xhr) uploadRequest = null;
+            $("file").disabled = false;
+            $("cancelUpload").disabled = true;
+          }
+          xhr.open("POST", "/transcribe_file");
+          xhr.upload.onprogress = (e) => {
+            if (e.lengthComputable) {
+              const percent = Math.round((e.loaded / e.total) * 100);
+              $("uploadProgress").value = percent;
+              $("uploadStatus").textContent =
+                `${percent}% · 已傳送 ${(e.loaded / 1048576).toFixed(1)} / ${(e.total / 1048576).toFixed(1)} MB`;
+            } else {
+              $("uploadProgress").removeAttribute("value");
+              $("uploadStatus").textContent =
+                `已傳送 ${(e.loaded / 1048576).toFixed(1)} MB`;
+            }
+          };
+          xhr.upload.onload = () => {
+            $("uploadProgress").value = 100;
+            $("uploadStatus").textContent =
+              "100% · 上傳完成，等待服務建立任務…";
+            $("cancelUpload").disabled = true;
+          };
+          xhr.onload = () => {
+            cleanup();
+            let data;
+            try {
+              data = JSON.parse(xhr.responseText);
+            } catch {
+              reject(new Error("服務回應異常，請先到「任務」確認是否已建立。"));
+              return;
+            }
+            if (xhr.status < 200 || xhr.status >= 300) {
+              $("uploadStatus").textContent = "服務未接受上傳";
+              reject(
+                new Error(
+                  typeof data.detail === "string"
+                    ? data.detail
+                    : "上傳失敗，請檢查檔案後重試。",
+                ),
+              );
+              return;
+            }
+            $("uploadStatus").textContent = "100% · 上傳完成，任務已建立";
+            resolve(data);
+          };
+          xhr.onerror = () => {
+            cleanup();
+            $("uploadStatus").textContent = "上傳連線中斷";
+            reject(
+              new Error(
+                "上傳連線中斷，請先到「任務」確認是否已建立，再重新上傳。",
+              ),
+            );
+          };
+          xhr.onabort = () => {
+            cleanup();
+            $("uploadStatus").textContent = "已停止上傳";
+            reject(
+              new Error(
+                "已停止上傳。若音檔已送達服務，請到「任務」確認是否已建立。",
+              ),
+            );
+          };
+          xhr.send(fd);
+        });
+      }
+      $("cancelUpload").onclick = () => uploadRequest?.abort();
+      window.addEventListener("beforeunload", (e) => {
+        if (uploadRequest) {
+          e.preventDefault();
+          e.returnValue = "";
+        }
+      });
+      function updateNotificationControl() {
+        const supported = "Notification" in window && window.isSecureContext;
+        $("enableNotifications").disabled = !supported;
+        $("enableNotifications").textContent = notificationsEnabled
+          ? "關閉完成通知"
+          : "開啟完成通知";
+        $("notificationStatus").textContent = !supported
+          ? "此連線不支援桌面通知；可使用 localhost 或 HTTPS。分頁標題仍會顯示完成狀態。"
+          : Notification.permission === "denied"
+            ? "通知已被瀏覽器封鎖，可在網站設定調整。"
+            : notificationsEnabled
+              ? "保持頁面開啟，正在查看的任務完成時會通知你。"
+              : "通知預設關閉，點擊按鈕才會要求權限。";
+      }
+      $("enableNotifications").onclick = async () => {
+        try {
+          notificationsEnabled = notificationsEnabled
+            ? false
+            : (await Notification.requestPermission()) === "granted";
+          saveWorkspace();
+          updateNotificationControl();
+        } catch {
+          toast("目前無法啟用通知，請檢查瀏覽器設定。");
+        }
+      };
+      function notifyFinished(d) {
+        if (
+          !notificationsEnabled ||
+          !("Notification" in window) ||
+          Notification.permission !== "granted"
+        )
+          return;
+        try {
+          const notification = new Notification("逐字稿已完成", {
+            body: d.topic || "回到 Voice Notes 查看結果。",
+            tag: "voice-notes-" + d.id,
+          });
+          notification.onclick = () => {
+            window.focus();
+            notification.close();
+          };
+        } catch {
+          /* Some mobile browsers require a service worker; the title still updates. */
+        }
+      }
+      function restoreWorkspace() {
+        let state = {};
+        try {
+          const value = JSON.parse(localStorage.getItem(stateKey) || "{}");
+          if (value && typeof value === "object") state = value;
+        } catch {}
+        if (["url", "file", "feed", "jobs"].includes(state.tab))
+          currentTab = state.tab;
+        if (typeof state.query === "string")
+          $("jobSearch").value = state.query.slice(0, 500);
+        if (["all", "active", "done", "error"].includes(state.filter))
+          $("jobFilter").value = state.filter;
+        if (["recent", "all"].includes(state.scope))
+          $("jobScope").value = state.scope;
+        $("favoriteOnly").checked = state.favorite === true;
+        if (typeof state.tag === "string") $("tagFilter").value = state.tag;
+        if (["timeline", "text"].includes(state.mode)) readingMode = state.mode;
+        notificationsEnabled =
+          state.notifications === true &&
+          "Notification" in window &&
+          Notification.permission === "granted";
+        if (
+          typeof state.job === "string" &&
+          state.job.length > 0 &&
+          state.job.length < 200
+        )
+          activeJob = state.job;
+        const linkedJob = new URL(location.href).searchParams.get("job");
+        if (linkedJob && linkedJob.length < 200) {
+          activeJob = linkedJob;
+          currentTab = "jobs";
+        }
+        switchTab(currentTab);
+        updateNotificationControl();
+        if (activeJob) pollJob(activeJob);
+      }
+      let notesTimer = null,
+        notesVersion = 0,
+        notesMode = "summary",
+        notesData = {},
+        notesJob = null,
+        notesEnabled = false;
+      const noteLabels = {
+        summary: "重點摘要",
+        minutes: "會議紀錄",
+        actions: "待辦事項",
+      };
+      function resetNotes() {
+        clearTimeout(notesTimer);
+        ++notesVersion;
+        notesJob = null;
+        notesData = {};
+        $("notesText").textContent = "";
+        $("notesDownloads").hidden = true;
+        $("notesStatus").textContent = "";
+      }
+      async function loadNotes(id) {
+        resetNotes();
+        notesJob = id;
+        const version = notesVersion;
+        const refresh = async () => {
+          try {
+            const data = await api("/job/" + encodeURIComponent(id) + "/notes");
+            if (version !== notesVersion || activeJob !== id) return;
+            notesData = data.notes || {};
+            notesEnabled = data.enabled;
+            $("generateNotes").disabled = !data.enabled;
+            $("notesConfig").textContent = data.enabled
+              ? "AI 整理可能有誤，請對照原始逐字稿。"
+              : "尚未設定 AI 服務，請設定 VLLM_BASE_URL 與 VLLM_MODEL。";
+            renderNotes();
+            if (Object.values(notesData).some((n) => n.status === "running"))
+              notesTimer = setTimeout(refresh, 2000);
+          } catch (e) {
+            if (version === notesVersion) {
+              $("notesStatus").textContent = "無法載入 AI 整理：" + e.message;
+              $("generateNotes").disabled = false;
+            }
+          }
+        };
+        await refresh();
+      }
+      function renderNotes() {
+        const note = notesData[notesMode] || {};
+        const view = $("noteVersion");
+        view.replaceChildren();
+        for (const [value, label] of [
+          ["current", "目前版本（含我的修正）"],
+          ["ai", "目前 AI 原版"],
+          ["original", "最初 AI 原版"],
+          ...(note.versions || []).map((v, i) => [
+            "version:" + i,
+            "舊版 " +
+              (i + 1) +
+              " · " +
+              new Date(v.generated_at).toLocaleString("zh-TW"),
+          ]),
+        ]) {
+          const option = el("option", "", label);
+          option.value = value;
+          view.appendChild(option);
+        }
+        view.value = noteView;
+        if (!view.value) {
+          noteView = "current";
+          view.value = "current";
+        }
+        renderNoteContent();
+        $("notesDownloads").hidden = !note.text;
+        $("notesStatus").textContent =
+          note.status === "running"
+            ? `${note.stage} · 已整理 ${note.completed || 0} / ${note.chunks || 0} 段`
+            : note.status === "error"
+              ? note.error
+              : note.status === "done"
+                ? `${noteLabels[notesMode]} · ${note.model || "AI"} · ${new Date(note.generated_at).toLocaleString("zh-TW")}`
+                : "選擇整理方式，再按「產生整理」。";
+        if (note.text && note.status === "running")
+          $("notesStatus").textContent += "（以下保留上一版）";
+        if (note.text && note.status === "error")
+          $("notesStatus").textContent += "（上一版與修正版仍保留）";
+        $("generateNotes").textContent =
+          note.status === "error"
+            ? "重試整理"
+            : note.status === "done"
+              ? "已產生"
+              : note.status === "running"
+                ? "整理中…"
+                : "產生整理";
+        if (["running", "done"].includes(note.status))
+          $("generateNotes").disabled = true;
+        for (const [id, format] of [
+          ["notesMarkdown", "markdown"],
+          ["notesJson", "json"],
+        ])
+          $(id).href =
+            "/job/" +
+            encodeURIComponent(notesJob) +
+            "/notes/" +
+            notesMode +
+            "/export?format=" +
+            format +
+            "&version=" +
+            encodeURIComponent(noteView);
+      }
+      $("notesMode").onchange = () => {
+        notesMode = $("notesMode").value;
+        $("generateNotes").disabled = !notesEnabled;
+        renderNotes();
+      };
+      $("refreshNotes").onclick = () => activeJob && loadNotes(activeJob);
+      $("generateNotes").onclick = () => generateNote();
+      function publicLink(config, port) {
+        try {
+          const url = config
+            ? new URL(config, location.href)
+            : new URL(location.origin);
+          if (!config) {
+            url.port = port;
+            url.pathname = "/";
+          }
+          if (!["http:", "https:"].includes(url.protocol)) return null;
+          return url.href;
+        } catch {
+          return null;
+        }
+      }
+      const financeLink = publicLink(
+        $("financeLink").dataset.url,
+        $("financeLink").dataset.port,
+      );
+      if (financeLink) $("financeLink").href = financeLink;
+      else $("financeLink").hidden = true;
+
+      let libraryPage = 1,
+        libraryTotal = 0,
+        jobsQueryVersion = 0,
+        libraryQuery = "",
+        libraryTimer,
+        editJobId = null;
+      function usesLibrary() {
+        return (
+          $("jobScope").value === "all" ||
+          $("favoriteOnly").checked ||
+          $("tagFilter").value.trim()
+        );
+      }
+      function changeLibrary() {
+        libraryPage = 1;
+        saveWorkspace();
+        renderJobs();
+      }
+      $("jobScope").onchange = changeLibrary;
+      $("favoriteOnly").onchange = changeLibrary;
+      $("tagFilter").oninput = () => {
+        clearTimeout(libraryTimer);
+        libraryTimer = setTimeout(changeLibrary, 250);
+      };
+      $("previousJobs").onclick = () => {
+        if (libraryPage > 1) {
+          libraryPage--;
+          renderJobs();
+        }
+      };
+      $("nextJobs").onclick = () => {
+        libraryPage++;
+        renderJobs();
+      };
+      function editJob(j) {
+        editJobId = j.id;
+        $("jobTitleEdit").value = j.topic || "";
+        $("jobTagsEdit").value = (j.tags || []).join(", ");
+        $("jobEditStatus").textContent = "";
+        $("jobEditDialog").showModal();
+      }
+      $("jobEditForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const button = $("saveJobEdit");
+        button.disabled = true;
+        try {
+          await api("/job/" + encodeURIComponent(editJobId) + "/library", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              topic: $("jobTitleEdit").value,
+              tags: $("jobTagsEdit")
+                .value.split(/[,，]/)
+                .map((t) => t.trim())
+                .filter(Boolean),
+            }),
+          });
+          $("jobEditDialog").close();
+          await renderJobs();
+          if (activeJob === editJobId) pollJob(activeJob);
+        } catch (err) {
+          $("jobEditStatus").textContent = err.message;
+        } finally {
+          button.disabled = false;
+        }
+      };
+      $("cancelJobEdit").onclick = () => $("jobEditDialog").close();
+      let noteView = "current",
+        editingNoteVersion = null;
+      function selectedNote() {
+        const note = notesData[notesMode] || {};
+        if (noteView === "original") return note.original || note;
+        if (noteView.startsWith("version:"))
+          return (note.versions || [])[Number(noteView.slice(8))] || note;
+        return note;
+      }
+      function renderNoteContent() {
+        const note = selectedNote(),
+          text =
+            noteView === "ai"
+              ? note.text
+              : (note.edited_text ?? note.text) || "";
+        $("notesText").replaceChildren();
+        const refs = new Map((note.references || []).map((r) => [r.id, r]));
+        let cursor = 0;
+        for (const match of text.matchAll(/\[S\d+\]/g)) {
+          $("notesText").append(
+            document.createTextNode(text.slice(cursor, match.index)),
+          );
+          const source = refs.get(match[0].slice(1, -1));
+          if (source) {
+            const button = el(
+              "button",
+              "btn-sm source-link",
+              source.time
+                ? source.time.split(" --> ")[0].replace(",", ".")
+                : source.id,
+            );
+            button.title = "查看原文：" + source.quote.slice(0, 120);
+            button.onclick = () => jumpSource(source);
+            $("notesText").append(button);
+          } else $("notesText").append(document.createTextNode(match[0]));
+          cursor = match.index + match[0].length;
+        }
+        $("notesText").append(document.createTextNode(text.slice(cursor)));
+        $("noteReferencesHint").textContent =
+          note.text && !refs.size
+            ? "這份結果未提供可定位引用；請自行對照原文。"
+            : "";
+        $("editNotes").disabled =
+          !(notesData[notesMode] || {}).text ||
+          (notesData[notesMode] || {}).status === "running";
+        $("regenerateNotes").disabled =
+          !notesEnabled || (notesData[notesMode] || {}).status === "running";
+      }
+      function jumpSource(source) {
+        $("transcriptSearch").value = "";
+        if (source.time && segments[source.index]) {
+          readingMode = "timeline";
+          renderTranscript();
+          const row = $("segments").children[source.index];
+          if (row) {
+            row.scrollIntoView({ behavior: "smooth", block: "center" });
+            row.tabIndex = -1;
+            row.focus({ preventScroll: true });
+            row.classList.add("source-highlight");
+            setTimeout(() => row.classList.remove("source-highlight"), 3000);
+          }
+        } else {
+          readingMode = "text";
+          renderTranscript();
+          const start = resultEl.value.indexOf(source.quote);
+          if (start >= 0) {
+            resultEl.focus();
+            resultEl.setSelectionRange(start, start + source.quote.length);
+          } else toast("無法定位原文，請使用逐字稿搜尋。");
+        }
+        saveWorkspace();
+      }
+      $("noteVersion").onchange = () => {
+        noteView = $("noteVersion").value;
+        renderNotes();
+      };
+      $("editNotes").onclick = () => {
+        const note = notesData[notesMode] || {};
+        editingNoteVersion = note.generated_at;
+        $("notesEditText").value = note.edited_text ?? note.text ?? "";
+        $("notesEditStatus").textContent = "";
+        $("notesEditDialog").showModal();
+      };
+      $("cancelNotesEdit").onclick = () => $("notesEditDialog").close();
+      $("notesEditForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const button = $("saveNotesEdit");
+        button.disabled = true;
+        try {
+          await api(
+            "/job/" + encodeURIComponent(activeJob) + "/notes/" + notesMode,
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                text: $("notesEditText").value,
+                generated_at: editingNoteVersion,
+              }),
+            },
+          );
+          $("notesEditDialog").close();
+          await loadNotes(activeJob);
+        } catch (err) {
+          $("notesEditStatus").textContent = err.message;
+        } finally {
+          button.disabled = false;
+        }
+      };
+      $("regenerateNotes").onclick = () => {
+        if (confirm("重新產生會保留最初版本及最近 10 個舊版。要繼續嗎？"))
+          generateNote(true);
+      };
+      async function generateNote(regenerate = false) {
+        const id = activeJob,
+          mode = notesMode,
+          version = notesVersion;
+        $("generateNotes").disabled = true;
+        $("regenerateNotes").disabled = true;
+        $("notesStatus").textContent = "正在提交整理…";
+        try {
+          await api("/job/" + encodeURIComponent(id) + "/notes/" + mode, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              regenerate,
+              instruction: $("noteInstruction").value,
+            }),
+          });
+          if (version === notesVersion && id === activeJob) await loadNotes(id);
+        } catch (e) {
+          if (version === notesVersion) {
+            $("notesStatus").textContent = e.message;
+            $("generateNotes").disabled = false;
+            $("regenerateNotes").disabled = false;
+          }
+        }
+      }
+
+      restoreWorkspace();
+    </script>
+  </body>
+</html>
