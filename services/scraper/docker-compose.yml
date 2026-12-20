@@ -1,0 +1,23 @@
+services:
+  app:
+    # 預設拉 GHCR image；要本地 rebuild 就跑 `docker compose build` 或 `up --build`
+    image: ghcr.io/pei9564/finance-scraper-service:latest
+    build: .
+    container_name: finance-scraper
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    env_file:
+      - .env
+    environment:
+      # 容器內無法用 localhost 連到 host 上的 vLLM gateway。
+      # 若 .env 沒設 VLLM_BASE_URL，用 host.docker.internal 指回 host。
+      # 這個 default 只在 local compose 有意義；k3s 那邊請改指 cluster 內的 vLLM Service。
+      VLLM_BASE_URL: ${VLLM_BASE_URL:-http://host.docker.internal:8000/v1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      # 內網 hostname,容器拿不到 host 的 systemd-resolved,直接寫死 IP
+      - "llm-gateway.example.com:192.0.2.10"
+    volumes:
+      # local 開發：mount 覆蓋 image 內建 config，改 yaml 不用 rebuild
+      - ./config:/app/config:ro
