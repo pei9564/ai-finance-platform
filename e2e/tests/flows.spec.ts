@@ -295,7 +295,9 @@ test('news reading later and hidden states persist across reloads',async({page,r
 test('legacy delete keeps bookmarks and removes reading state only for the deleted article', async ({request}) => {
   const url = scraper + '/api/events/e2e-media';
   const article = await (await request.get(url + '/export')).json();
-  expect((await request.post(scraper + '/api/bookmarks', {data: article})).status()).toBe(201);
+  const saved = await request.post(scraper + '/api/bookmarks', {data: article});
+  expect(saved.status()).toBe(200);
+  expect(await saved.json()).toEqual({uid: 'e2e-media', created: true});
   expect((await request.patch(url + '/reading', {data: {later: true}})).ok()).toBeTruthy();
   expect((await request.patch(url + '/reading', {data: {unknown: true}})).status()).toBe(422);
   expect((await request.delete(url)).ok()).toBeTruthy();
