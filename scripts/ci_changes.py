@@ -4,8 +4,8 @@ import os
 import subprocess
 
 SERVICES = {
-    "scraper": "finance-scraper-service",
-    "stt-worker": "stt-ai-worker",
+    "scraper": "ai-finance-platform/scraper",
+    "stt-worker": "ai-finance-platform/stt-worker",
 }
 
 

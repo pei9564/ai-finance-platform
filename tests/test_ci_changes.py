@@ -5,7 +5,7 @@ from scripts.ci_changes import plan
 
 class ChangeRoutingTests(unittest.TestCase):
     def test_services_build_independently(self):
-        for folder, image in [("scraper", "finance-scraper-service"), ("stt-worker", "stt-ai-worker")]:
+        for folder, image in [("scraper", "ai-finance-platform/scraper"), ("stt-worker", "ai-finance-platform/stt-worker")]:
             self.assertEqual(plan([f"services/{folder}/Dockerfile"]),
                              ([{"service": folder, "image": image}], True))
 

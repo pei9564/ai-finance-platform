@@ -93,8 +93,8 @@ Watchtower 預設不由 `make up` 啟動；要自動更新才另外執行 `make 
 
 [Platform CI](.github/workflows/ci.yml) 共用[映像建置流程](.github/workflows/build-image.yml)，維持原本的 GitHub Container Registry（GHCR）路徑。
 
-- `ghcr.io/pei9564/finance-scraper-service:latest`
-- `ghcr.io/pei9564/stt-ai-worker:latest`
+- `ghcr.io/pei9564/ai-finance-platform/scraper:latest`
+- `ghcr.io/pei9564/ai-finance-platform/stt-worker:latest`
 
 可在 [GitHub Packages](https://github.com/pei9564?tab=packages) 查看已發布的 package 與版本。這裡是 CI 設定的目標；本地 commit 尚未 push 時，registry 不會含有那些修正。
 
@@ -333,6 +333,8 @@ GPU allocatable 數量、NVIDIA RuntimeClass、local-path、應用 Secret 的鍵
 此檢查需要 Python 3，不讀取／輸出 Secret 值，也不驗證 credential 是否有效或跨節點網路。
 
 應用 image pins 由 `make k8s-check` 與 CI 檢查，拒絕 latest／main 等未固定版本。
+
+Kubernetes overlays 目前保留原本的映像名稱與版本。首次發布 Monorepo 的兩個 GHCR 映像後，分別確認可拉取的 SHA 標籤或 digest，再更新 `k8s/overlays/homelab/kustomization.yaml` 與 `k8s/overlays/cpu/kustomization.yaml`。保留 `images[].name` 作為 base 的匹配名稱，將兩項 `newName` 分別設為 `ghcr.io/pei9564/ai-finance-platform/scraper` 和 `ghcr.io/pei9564/ai-finance-platform/stt-worker`，並更新 `newTag` 或 `digest`。同步更新 `scripts/check_images.py` 和其測試中的映像名稱，再執行 `make k8s-check`。
 目前目標為 scraper `33734b89873d61e9430f5e801a906ed617607cd1`、
 STT `9153e8917e9ff09014a101f967d4c1d5e1f9416e`。
 這是部署目標，不代表已發布；GHCR image 可用性仍需發布 CI／實際 pull 確認。
