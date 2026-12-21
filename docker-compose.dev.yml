@@ -1,7 +1,6 @@
 # 本地開發 override —— 配合 docker-compose.yml 使用
 #
-# 用途:本機同時 clone 了 finance-scraper-service / stt-ai-worker 在 sibling 路徑時,
-# 想 hot-edit 各 repo 的 config / 程式,免去每次都 rebuild image。
+# 掛載兩個服務的原始碼和 scraper 設定，方便本機開發。
 #
 # 使用:
 #   make up MODE=dev
@@ -11,15 +10,15 @@
 services:
   finance-scraper-service:
     volumes:
-      - ../finance-scraper-service/src:/app/src:ro
-      # mount sibling repo 的 config 覆寫 image 內建 yaml,改設定不用 rebuild
-      - ../finance-scraper-service/config:/app/config:ro
+      - ./services/scraper/src:/app/src:ro
+      # mount 服務目錄 的 config 覆寫 image 內建 yaml,改設定不用 rebuild
+      - ./services/scraper/config:/app/config:ro
 
     command: ["uvicorn", "finance_scraper.server:app", "--host", "0.0.0.0", "--port", "8080", "--reload", "--reload-dir", "/app/src"]
 
   stt-ai-worker:
     volumes:
-      # mount sibling repo 的 app/ 進去,改 Python 即時生效 (搭配下面 --reload)
-      - ../stt-ai-worker/app:/app/app
+      # mount 服務目錄 的 app/ 進去,改 Python 即時生效 (搭配下面 --reload)
+      - ./services/stt-worker/app:/app/app
     # 覆寫 image CMD,開 uvicorn --reload watch /app/app
     command: ["uvicorn", "app.asgi:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app/app"]

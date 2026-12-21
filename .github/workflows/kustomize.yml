@@ -1,20 +1,7 @@
 name: Kustomize validation
 
 on:
-  push:
-    paths:
-      - 'k8s/**'
-      - 'Makefile'
-      - 'scripts/**'
-      - 'tests/**'
-      - '.github/workflows/kustomize.yml'
-  pull_request:
-    paths:
-      - 'k8s/**'
-      - 'Makefile'
-      - 'scripts/**'
-      - 'tests/**'
-      - '.github/workflows/kustomize.yml'
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -25,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Install pinned validation tools
         shell: bash
         run: |
@@ -43,6 +30,13 @@ jobs:
           printf '%s\n' "$tool_dir" >> "$GITHUB_PATH"
       - name: Check administration tools
         run: python3 -m unittest discover -s tests -v
+      - name: Validate Compose combinations
+        run: |
+          for mode in registry local dev; do
+            for device in cpu cuda; do
+              make config MODE="$mode" DEVICE="$device" ENV_FILE=.env.example
+            done
+          done
       - name: Render and validate Kubernetes schemas
         shell: bash
         run: |

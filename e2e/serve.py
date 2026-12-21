@@ -1,6 +1,6 @@
 """Isolated browser E2E stack: real HTTP/PG/queue, fake download and models.
 
-This controller stays in the test repo and is never shipped in app images.
+This controller stays in the test suite and is never shipped in app images.
 """
 from __future__ import annotations
 
@@ -19,8 +19,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
-WORKSPACE = HERE.parent.parent
-sys.path[:0] = [str(WORKSPACE / "stt-ai-worker"), str(WORKSPACE / "finance-scraper-service/src")]
+SERVICES = HERE.parent / "services"
+sys.path[:0] = [str(SERVICES / "stt-worker"), str(SERVICES / "scraper/src")]
 STT_PORT = int(os.environ.get("E2E_STT_PORT", "18798"))
 SCRAPER_PORT = int(os.environ.get("E2E_SCRAPER_PORT", "18797"))
 CONTROL_PORT = int(os.environ.get("E2E_CONTROL_PORT", "18799"))
