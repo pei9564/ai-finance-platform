@@ -7,7 +7,7 @@ import shlex
 import subprocess
 import sys
 
-APPS = {'ghcr.io/pei9564/finance-scraper-service', 'ghcr.io/pei9564/stt-ai-worker'}
+APPS = {'ghcr.io/pei9564/ai-finance-platform/scraper', 'ghcr.io/pei9564/ai-finance-platform/stt-worker'}
 
 
 def validate_images(rendered: str):
