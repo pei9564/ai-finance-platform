@@ -8,7 +8,7 @@ from check_images import validate_images
 
 class ImagePinTests(unittest.TestCase):
     def manifests(self, scraper='sha-33734b8', stt='sha-9153e89'):
-        return f'image: ghcr.io/pei9564/finance-scraper-service:{scraper}\nimage: ghcr.io/pei9564/stt-ai-worker:{stt}\n'
+        return f'image: ghcr.io/pei9564/ai-finance-platform/scraper:{scraper}\nimage: ghcr.io/pei9564/ai-finance-platform/stt-worker:{stt}\n'
 
     def test_versioned_images_accepted(self):
         validate_images(self.manifests())
@@ -23,4 +23,4 @@ class ImagePinTests(unittest.TestCase):
             validate_images('image: postgres:15-alpine\n')
 
     def test_digest_accepted(self):
-        validate_images('image: ghcr.io/pei9564/finance-scraper-service@sha256:' + 'a' * 64 + '\nimage: ghcr.io/pei9564/stt-ai-worker:sha-9153e89\n')
+        validate_images('image: ghcr.io/pei9564/ai-finance-platform/scraper@sha256:' + 'a' * 64 + '\nimage: ghcr.io/pei9564/ai-finance-platform/stt-worker:sha-9153e89\n')

@@ -2,9 +2,11 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../base
-# Desired app revisions; publish these commits to GHCR before deploying.
+# Verified GHCR images from monorepo commit 1bd8c04.
 images:
   - name: ghcr.io/pei9564/finance-scraper-service
-    newTag: sha-0ccb18f
+    newName: ghcr.io/pei9564/ai-finance-platform/scraper
+    digest: sha256:51f6a13d8953db880cd5f7ed95b6189a39c3f84bcfc90fedee4a28cd01f375a2
   - name: ghcr.io/pei9564/stt-ai-worker
-    newTag: sha-3a5d60e
+    newName: ghcr.io/pei9564/ai-finance-platform/stt-worker
+    digest: sha256:71636ed06aa7964384b2b0ad47e5ff205a69a85977ce5ea52c9988ca8dcd98a9
