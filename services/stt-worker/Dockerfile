@@ -12,6 +12,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 ENV LD_LIBRARY_PATH=/usr/local/lib/python3.11/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.11/site-packages/nvidia/cudnn/lib
 
 COPY app/ ./app/
+# Verify runtime imports without starting the worker or downloading a model.
+RUN python -c "from app.main import create_app; from faster_whisper import WhisperModel"
 
 EXPOSE 8000
 CMD ["uvicorn", "app.asgi:app", "--host", "0.0.0.0", "--port", "8000"]
