@@ -1,0 +1,20 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "finance-scraper-service",
+    "namespace": "finance"
+  },
+  "spec": {
+    "template": {
+      "spec": {
+        "containers": [
+          {
+            "name": "scraper",
+            "image": "ghcr.io/pei9564/ai-finance-platform/scraper@sha256:9f245ad624339aa0b0269c286e7782ed421498734339262d13445e92fd6545ed"
+          }
+        ]
+      }
+    }
+  }
+}

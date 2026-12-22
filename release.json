@@ -1,0 +1,10 @@
+{
+  "scraper": {
+    "digest": "sha256:9f245ad624339aa0b0269c286e7782ed421498734339262d13445e92fd6545ed",
+    "source": "5be1196be60ce81ab63ab884dbb1e7abf8e02026"
+  },
+  "stt-worker": {
+    "digest": "sha256:ca03927a20e4dccecd13ea0adb1502e48947c28e22481211b651cb634a00a2ed",
+    "source": "5be1196be60ce81ab63ab884dbb1e7abf8e02026"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "stt-ai-worker",
+    "namespace": "finance"
+  },
+  "spec": {
+    "template": {
+      "spec": {
+        "containers": [
+          {
+            "name": "stt",
+            "image": "ghcr.io/pei9564/ai-finance-platform/stt-worker@sha256:ca03927a20e4dccecd13ea0adb1502e48947c28e22481211b651cb634a00a2ed"
+          }
+        ]
+      }
+    },
+    "strategy": {
+      "type": "Recreate",
+      "rollingUpdate": null
+    }
+  }
+}
