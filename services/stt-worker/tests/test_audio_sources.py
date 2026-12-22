@@ -1,9 +1,13 @@
 from pathlib import Path
 
+import pytest
+
 from app.infrastructure.audio_sources import (
     DirectUrlSource,
     LocalFileSource,
+    YtDlpError,
     YtDlpSource,
+    download_with_ytdlp,
 )
 
 
@@ -55,3 +59,22 @@ def test_local_file_source_preserves_file_until_cleanup(tmp_path):
     assert file_path.exists()
     source.cleanup()
     assert not file_path.exists()
+
+
+def test_ytdlp_failure_extracts_diagnostics_without_exposing_signed_url(tmp_path, monkeypatch):
+    executable = tmp_path / "yt-dlp"
+    executable.write_text(
+        "#!/bin/sh\n"
+        "echo 'ERROR: HTTP Error 403: https://example.org/watch?token=private' >&2\n"
+        "exit 7\n"
+    )
+    executable.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    with pytest.raises(YtDlpError) as result:
+        download_with_ytdlp("https://example.org/watch?token=private", tmp_path)
+
+    assert result.value.source_host == "example.org"
+    assert result.value.exit_code == 7
+    assert result.value.reason == "http_403"
+    assert "private" not in str(result.value)
