@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator
+from urllib.parse import urlsplit
 
 import feedparser
 import requests
@@ -25,6 +26,29 @@ from app.infrastructure.limits import positive_env, require_disk
 from app.infrastructure.naming import safe_stem
 
 _AUDIO_EXTS = (".mp3", ".m4a", ".aac", ".ogg", ".wav")
+
+
+class YtDlpError(RuntimeError):
+    def __init__(self, url: str, exit_code: int, stderr: str):
+        super().__init__('影音下載失敗，請確認來源仍可存取，或改用本地上傳')
+        self.source_host = urlsplit(url).hostname
+        self.exit_code = exit_code
+        # Log known diagnostic categories. Raw stderr may contain signed URLs.
+        markers = (
+            ('sign in', 'authentication_required'),
+            ('http error 401', 'http_401'),
+            ('http error 403', 'http_403'),
+            ('http error 404', 'http_404'),
+            ('http error 429', 'http_429'),
+            ('unsupported url', 'unsupported_url'),
+            ('video unavailable', 'video_unavailable'),
+            ('timed out', 'network_timeout'),
+            ('name resolution', 'dns_failure'),
+            ('ffprobe and ffmpeg not found', 'missing_media_tools'),
+            ('postprocessing:', 'postprocessing_failed'),
+        )
+        stderr = stderr.lower()
+        self.reason = next((label for marker, label in markers if marker in stderr), 'unknown')
 
 
 # ---- 下載函式 (可在測試中以注入方式替換) ----
@@ -51,7 +75,9 @@ def download_with_ytdlp(url: str, dest_dir: Path) -> Path:
                 require_disk(dest_dir)
                 time.sleep(0.1)
             if process.returncode:
-                raise RuntimeError('影音下載失敗，請確認來源仍可存取，或改用本地上傳')
+                end = errors.seek(0, os.SEEK_END)
+                errors.seek(max(0, end - 4096))
+                raise YtDlpError(url, process.returncode, errors.read(4096).decode(errors='replace'))
             output.seek(0)
             lines = output.read().decode().strip().splitlines()
             if not lines:
