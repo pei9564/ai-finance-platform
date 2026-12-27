@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import date as date_t, datetime
+from datetime import date as date_t
+from datetime import datetime
 from typing import Any
 
 from .db import get_pool
@@ -16,7 +17,7 @@ from .db import get_pool
 
 def _compute_uid(source: str, url: str) -> str:
     """事件穩定識別 — sha1(source|url)，與 bookmarks 共用同一公式。"""
-    return hashlib.sha1(f"{source}|{url}".encode("utf-8")).hexdigest()
+    return hashlib.sha1(f"{source}|{url}".encode()).hexdigest()
 
 
 def _parse_date(s: str | date_t) -> date_t:
@@ -30,6 +31,7 @@ def _row_to_event_dict(r) -> dict[str, Any]:
     return {
         "processing": _processing_value(_safe_get(r, "processing", {})),
         "uid": r["uid"],
+        "reading_category_id": _safe_get(r, "reading_category_id"),
         "source": r["source"],
         "repo": r["repo"],
         "type": r["event_type"],
@@ -62,13 +64,13 @@ def _safe_get(r, key, default=None):
 # 所有 events SELECT 共用同一份欄位清單,免得新增欄位要四處改
 _EVENT_COLS = """uid, source, repo, event_type, classification, title, url,
                  created_at, impact_level, ai_summary, body, body_lang, tags,
-                 migration_steps, feed_name, score, authors, categories, arxiv_id, processing"""
+                 migration_steps, feed_name, score, authors, categories, arxiv_id, processing, reading_category_id"""
 
 
 async def upsert_run(day_str: str, daily_summary: str, events: list[dict[str, Any]]) -> None:
     """寫入或覆蓋一天的日報；events 為 daily JSON 中的事件 dict 列表。
 
-    保留已處理與收藏事件，移除未處理且本次未收錄的同日事件。
+    保留本次未收錄的既有事件，避免暫停來源或收集失敗刪除文章；過期清理由 prune_before 處理。
     """
     day = _parse_date(day_str)
     pool = await get_pool()
@@ -82,13 +84,8 @@ async def upsert_run(day_str: str, daily_summary: str, events: list[dict[str, An
                          generated_at  = NOW()""",
                 day, daily_summary,
             )
-            # Upsert in place: retain translations, summaries and remote job metadata.
-            # Also retain enriched/bookmarked events absent from this collection run.
-            incoming = [e.get('uid') or _compute_uid(e.get('source', ''), e.get('url', '')) for e in events]
-            await conn.execute("""DELETE FROM events WHERE date = $1 AND NOT (uid = ANY($2::text[]))
-                AND processing = '{}'::jsonb
-                AND NOT EXISTS (SELECT 1 FROM event_reading r WHERE r.event_uid=events.uid AND r.state @> '{"later":true}')
-                AND NOT EXISTS (SELECT 1 FROM bookmarks b WHERE b.event_uid = events.uid)""", day, incoming)
+            # A paused/removed subscription or temporary collection failure must not
+            # remove already saved articles. Retention cleanup is handled by prune_before.
             if not events:
                 return
             rows = []
@@ -143,15 +140,15 @@ async def upsert_run(day_str: str, daily_summary: str, events: list[dict[str, An
                      repo            = EXCLUDED.repo,
                      event_type      = EXCLUDED.event_type,
                      classification  = COALESCE(events.classification, EXCLUDED.classification),
-                     title           = CASE WHEN events.body_lang = 'zh' THEN events.title
+                     title           = CASE WHEN EXCLUDED.processing ? 'web_page' AND EXCLUDED.processing->'web_page'->>'content_sha256' IS DISTINCT FROM events.processing->'web_page'->>'content_sha256' THEN EXCLUDED.title WHEN events.body_lang = 'zh' THEN events.title
                                             ELSE EXCLUDED.title END,
                      url             = EXCLUDED.url,
                      created_at      = EXCLUDED.created_at,
                      impact_level    = COALESCE(events.impact_level, EXCLUDED.impact_level),
-                     ai_summary      = COALESCE(NULLIF(events.ai_summary, ''), EXCLUDED.ai_summary),
-                     body            = CASE WHEN events.body_lang = 'zh' THEN events.body
+                     ai_summary      = CASE WHEN EXCLUDED.processing ? 'web_page' AND EXCLUDED.processing->'web_page'->>'content_sha256' IS DISTINCT FROM events.processing->'web_page'->>'content_sha256' THEN EXCLUDED.ai_summary ELSE COALESCE(NULLIF(events.ai_summary, ''), EXCLUDED.ai_summary) END,
+                     body            = CASE WHEN EXCLUDED.processing ? 'web_page' AND EXCLUDED.processing->'web_page'->>'content_sha256' IS DISTINCT FROM events.processing->'web_page'->>'content_sha256' THEN EXCLUDED.body WHEN events.body_lang = 'zh' THEN events.body
                                             ELSE COALESCE(NULLIF(events.body, ''), EXCLUDED.body) END,
-                     body_lang       = COALESCE(events.body_lang, EXCLUDED.body_lang),
+                     body_lang       = CASE WHEN EXCLUDED.processing ? 'web_page' AND EXCLUDED.processing->'web_page'->>'content_sha256' IS DISTINCT FROM events.processing->'web_page'->>'content_sha256' THEN EXCLUDED.body_lang ELSE COALESCE(events.body_lang, EXCLUDED.body_lang) END,
                      tags            = EXCLUDED.tags,
                      migration_steps = EXCLUDED.migration_steps,
                      feed_name       = EXCLUDED.feed_name,
@@ -159,7 +156,7 @@ async def upsert_run(day_str: str, daily_summary: str, events: list[dict[str, An
                      authors         = EXCLUDED.authors,
                      categories      = EXCLUDED.categories,
                      arxiv_id        = EXCLUDED.arxiv_id,
-                     processing      = EXCLUDED.processing || events.processing""",
+                     processing      = CASE WHEN EXCLUDED.processing ? 'web_page' AND EXCLUDED.processing->'web_page'->>'content_sha256' IS DISTINCT FROM events.processing->'web_page'->>'content_sha256' THEN EXCLUDED.processing WHEN EXCLUDED.processing ? 'web_page' THEN events.processing || EXCLUDED.processing ELSE EXCLUDED.processing || events.processing END""",
                 rows,
             )
 
@@ -205,14 +202,16 @@ async def load_processed_events() -> dict[tuple[str, str], dict[str, Any]]:
         # 翻譯(body_lang='zh')或摘要(ai_summary)只要有任一就值得 cache —
         # 重蒐集時不想被 RSS 短摘要蓋掉
         rows = await conn.fetch(
-            """SELECT source, url, title, body, body_lang, ai_summary
+            """SELECT source, url, title, body, body_lang, ai_summary, processing, created_at
                FROM events
                WHERE (ai_summary IS NOT NULL AND ai_summary <> '')
-                  OR body_lang = 'zh'"""
+                  OR body_lang = 'zh' OR processing ? 'web_page'"""
         )
     return {
         (r["source"], r["url"]): {
             "title": r["title"],
+            "processing": _processing_value(r["processing"]),
+            "created_at": r["created_at"],
             "body": r["body"],
             "body_lang": r["body_lang"],
             "ai_summary": r["ai_summary"],
@@ -269,6 +268,14 @@ async def prune_before(cutoff: date_t) -> int:
 _PUB_DATE_EXPR = "DATE(created_at AT TIME ZONE 'Asia/Taipei')"
 
 
+def recent_publications(column: str = "created_at") -> str:
+    today = "((now() AT TIME ZONE 'Asia/Taipei')::date)"
+    return (
+        f"{column} >= (({today} - 6)::timestamp AT TIME ZONE 'Asia/Taipei') AND "
+        f"{column} < (({today} + 1)::timestamp AT TIME ZONE 'Asia/Taipei')"
+    )
+
+
 async def list_feeds() -> list[dict[str, Any]]:
     """以 (source, feed_name) 為單位列出所有 feed,供日報 sidebar 使用。
 
@@ -322,7 +329,31 @@ async def list_feeds() -> list[dict[str, Any]]:
     ]
 
 
-def _feed_where(source: str | None, feed_name: str | None) -> tuple[str, list[Any]]:
+_CATEGORY_SCOPE = """(
+    events.reading_category_id IN ({categories})
+    OR (events.reading_category_id IS NULL AND EXISTS (
+      SELECT 1 FROM tracked_sources s
+      WHERE s.category_id IN ({categories}) AND (
+        EXISTS (SELECT 1 FROM source_articles a WHERE a.source_id=s.id AND a.event_uid=events.uid)
+        OR events.processing->>'tracking_id'=s.id
+        OR (events.processing->>'tracking_id' IS NULL
+          AND NOT EXISTS (SELECT 1 FROM source_articles a WHERE a.event_uid=events.uid)
+          AND events.source=s.data->>'source' AND (
+          events.feed_name=s.data->>'name' OR
+          COALESCE(s.data->'metadata'->'aliases', '[]'::jsonb) ? events.feed_name OR
+          (s.data->>'kind'='github' AND s.data->>'url'='https://github.com/' || events.repo) OR
+          (s.data->'metadata'->>'builtin'='hackernews' AND events.feed_name='HackerNews') OR
+          (s.data->'metadata'->>'builtin'='huggingface' AND 'HF Daily'=ANY(events.categories)) OR
+          (s.data->'metadata'->>'builtin'='arxiv' AND events.arxiv_id<>'' AND NOT ('HF Daily'=ANY(events.categories)))
+        ))
+      )
+    ))
+)"""
+
+
+def _feed_where(
+    source: str | None, feed_name: str | None, category_id: str | None = None,
+) -> tuple[str, list[Any]]:
     """共用的 (source, feed_name) WHERE 子句 builder。
 
     feed_name=None 代表「該 source 全部」,不過濾;
@@ -336,6 +367,12 @@ def _feed_where(source: str | None, feed_name: str | None) -> tuple[str, list[An
         if source != "paper" and feed_name is not None:
             params.append(feed_name)
             clauses.append(f"feed_name = ${len(params)}")
+    if category_id is not None:
+        params.append(category_id)
+        bound = f"${len(params)}"
+        clauses.append(_CATEGORY_SCOPE.format(
+            categories=f"SELECT id FROM reading_categories WHERE id={bound} OR parent_id={bound}"
+        ))
     return " AND ".join(clauses), params
 
 
@@ -343,6 +380,9 @@ async def load_feed_events(
     source: str | None,
     feed_name: str | None,
     limit_dates: int = 30,
+    event_uid: str | None = None,
+    category_id: str | None = None,
+    *, recent_only: bool = False,
 ) -> list[dict[str, Any]]:
     """依 (source, feed_name) 撈事件,按「實際發佈日」(created_at, TW)分組。
 
@@ -350,9 +390,13 @@ async def load_feed_events(
     - feed_name=None 對 paper 表示整類;對其他 source 表示「無 feed」
     - 結果按發佈日由新到舊,最多 limit_dates 天
     """
-    where_clause, params = _feed_where(source, feed_name)
+    where_clause, params = _feed_where(source, feed_name, category_id)
+    if recent_only:
+        where_clause += " AND " + recent_publications()
     params.append(limit_dates)
     limit_param = f"${len(params)}"
+    params.append(event_uid)
+    event_param = f"${len(params)}"
 
     pool = await get_pool()
     async with pool.acquire() as conn:
@@ -365,9 +409,10 @@ async def load_feed_events(
                 SELECT {_EVENT_COLS},
                        {_PUB_DATE_EXPR} AS pub_date
                 FROM events
-                WHERE {where_clause}
+                WHERE ({where_clause}
                   AND ({_PUB_DATE_EXPR} IN (SELECT pub_date FROM recent_dates)
-                       OR EXISTS (SELECT 1 FROM event_reading r WHERE r.event_uid=events.uid AND r.state @> '{{"later":true}}'))
+                       OR EXISTS (SELECT 1 FROM event_reading r WHERE r.event_uid=events.uid AND r.state @> '{{"later":true}}')))
+                   OR uid = {event_param}
                 ORDER BY pub_date DESC, created_at DESC""",
             *params,
         )
@@ -399,12 +444,13 @@ async def load_feed_events(
 
 async def list_events_by_pub_date(
     pub_date: str, source: str | None = None, feed_name: str | None = None,
+    category_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """讀取指定發佈日(TW)的所有事件,可選擇用 source/feed_name 篩。
 
     source=None 表整日(translate-day / summarize-day 不指定 source 時用)。
     """
-    where_clause, params = _feed_where(source, feed_name)
+    where_clause, params = _feed_where(source, feed_name, category_id)
     params.append(_parse_date(pub_date))
     date_param = f"${len(params)}"
 
@@ -423,9 +469,10 @@ async def list_events_by_pub_date(
 
 async def list_events_needing_translation(
     pub_date: str, source: str | None = None, feed_name: str | None = None,
+    category_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """待翻譯:body 非空 AND body_lang ≠ 'zh'(含 null)。"""
-    rows = await list_events_by_pub_date(pub_date, source, feed_name)
+    rows = await list_events_by_pub_date(pub_date, source, feed_name, category_id)
     return [
         r for r in rows
         if (r.get("body") or "").strip() and r.get("body_lang") != "zh"
@@ -434,9 +481,10 @@ async def list_events_needing_translation(
 
 async def list_events_needing_summary(
     pub_date: str, source: str | None = None, feed_name: str | None = None,
+    category_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """待摘要:body_lang = 'zh' AND ai_summary 為空。"""
-    rows = await list_events_by_pub_date(pub_date, source, feed_name)
+    rows = await list_events_by_pub_date(pub_date, source, feed_name, category_id)
     return [
         r for r in rows
         if r.get("body_lang") == "zh" and not (r.get("ai_summary") or "").strip()
@@ -512,3 +560,9 @@ async def update_event_body(uid: str, body: str, body_lang: str | None = None, *
 
 def _processing_value(value):
     return json.loads(value) if isinstance(value, str) else value or {}
+
+
+async def update_processing(uid: str, patch: dict[str, Any]) -> None:
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute('UPDATE events SET processing = processing || $2::jsonb WHERE uid = $1', uid, json.dumps(patch))

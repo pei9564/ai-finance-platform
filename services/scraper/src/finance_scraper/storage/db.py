@@ -27,6 +27,31 @@ WHERE body_lang IS NULL AND feed_name IN (
 """
 
 
+# Pre-category source catalogs stored a group label in JSON. Resolve those
+# labels once, including categories that were already created by the user.
+_BACKFILL_GROUPS = """
+WITH migrate AS (
+    INSERT INTO tracking_state(key) VALUES ('reading_categories_v1')
+    ON CONFLICT DO NOTHING RETURNING key
+), groups AS (
+    SELECT DISTINCT ON (lower(trim(data->>'group'))) trim(data->>'group') AS name
+    FROM tracked_sources, migrate WHERE length(trim(data->>'group')) BETWEEN 1 AND 40
+    ORDER BY lower(trim(data->>'group')), trim(data->>'group')
+), inserted AS (
+    INSERT INTO reading_categories(id, name)
+    SELECT md5('reading-category:' || lower(name)), name FROM groups
+    ON CONFLICT DO NOTHING RETURNING id, name
+), candidates AS (
+    SELECT id, name FROM inserted
+    UNION ALL
+    SELECT c.id, c.name FROM reading_categories c JOIN groups g
+      ON lower(c.name) = lower(g.name) WHERE c.parent_id IS NULL
+)
+UPDATE tracked_sources s SET category_id = c.id FROM candidates c
+WHERE lower(trim(s.data->>'group')) = lower(c.name) AND s.category_id IS NULL
+"""
+
+
 def _dsn() -> str:
     dsn = os.environ.get("PG_DSN")
     if not dsn:
@@ -68,6 +93,7 @@ async def _init_schema_with(pool: asyncpg.Pool) -> None:
         if not await conn.fetchval("SELECT version_num FROM public.alembic_version WHERE version_num = '0002'"):
             raise RuntimeError("Alembic migration required")
         await conn.execute(_BACKFILL_LANGUAGE)
+        await conn.execute(_BACKFILL_GROUPS)
     _initialized = True
     logger.info("PG schema 檢查完成")
 

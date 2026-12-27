@@ -15,7 +15,6 @@ from finance_scraper.infrastructure import LLMGatewayClient
 from finance_scraper.outputs import build_output_writers
 from finance_scraper.pipeline import Pipeline
 from finance_scraper.processing import DailySummarizer
-from finance_scraper.sources import build_source_units
 from finance_scraper.storage import daily as daily_store
 from finance_scraper.storage import init_schema
 
@@ -49,10 +48,10 @@ def load_secrets() -> Secrets:
         raise
 
 
-async def run_pipeline() -> None:
-    load_dotenv()
+async def _run_pipeline(source_ids=None) -> None:
 
-    config = load_config(CONFIG_PATH)
+    from finance_scraper.services.config_service import effective_config
+    config = await effective_config(CONFIG_PATH)
     secrets = load_secrets()
 
     # 允許從環境變數覆蓋 lookback_days（GitHub Actions workflow_dispatch 用）
@@ -62,8 +61,13 @@ async def run_pipeline() -> None:
     CST = timezone(timedelta(hours=8))
     day_str = os.environ.get("RUN_DATE") or datetime.now(CST).strftime("%Y-%m-%d")
 
+    from finance_scraper.storage import tracking
+    rows = [row for row in await tracking.list_sources() if row['enabled']]
+    if source_ids is not None:
+        rows = [row for row in rows if row['id'] in source_ids]
     raw_llm = LLMGatewayClient(config.ai)
-    llm = raw_llm if raw_llm.health() else None
+    needs_llm = source_ids is None or any(r.get('metadata', {}).get('builtin')=='arxiv' for r in rows)
+    llm = raw_llm if needs_llm and raw_llm.health() else None
     if llm is None:
         logger.warning("LLM gateway 不可用 — 依賴 LLM 的步驟(arxiv/逐則摘要/日報摘要)會自動降級")
 
@@ -80,15 +84,43 @@ async def run_pipeline() -> None:
     if processed_cache:
         logger.info(f"已摘要的事件 {len(processed_cache)} 筆,本次命中將跳過 translate/fetch_body/summarize")
 
+    from finance_scraper.services.collection import build_subscriptions
+    from finance_scraper.storage import tracking
+    units = build_subscriptions(rows, config, secrets, llm, lookback_days, seen_media_urls)
+    existing = await tracking.start_collection(rows)
+    writers = build_output_writers(config, secrets, OUTPUT_DIR)
+    from finance_scraper.outputs.web import WebOutput
+    for writer in writers:
+        if source_ids is not None and isinstance(writer, WebOutput):
+            writer.partial = True
     pipeline = Pipeline(
-        source_units=build_source_units(config, secrets, llm, lookback_days,
-                                        seen_media_urls=seen_media_urls),
-        output_writers=build_output_writers(config, secrets, OUTPUT_DIR),
+        source_units=units,
+        output_writers=writers,
         filter_config=config.filters,
-        daily_summarizer=DailySummarizer(llm),
+        daily_summarizer=DailySummarizer(llm if source_ids is None else None),
         processed_cache=processed_cache,
     )
-    await pipeline.run(day_str)
+    failed = True
+    try:
+        await pipeline.run(day_str)
+        failed = pipeline.failed
+    finally:
+        await tracking.finish_collection([u.collector for u in units], existing, failed)
+
+
+async def run_pipeline(source_ids=None) -> None:
+    load_dotenv()
+    from finance_scraper.storage import get_pool
+    if source_ids is None and os.environ.get('TRACKING_IDS'):
+        source_ids = os.environ['TRACKING_IDS'].split(',')
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if not await conn.fetchval('SELECT pg_try_advisory_lock(73628104)'):
+            raise RuntimeError('另一個收集流程正在執行，請稍後再更新。')
+        try:
+            await _run_pipeline(source_ids)
+        finally:
+            await conn.execute('SELECT pg_advisory_unlock(73628104)')
 
 
 def cli() -> None:

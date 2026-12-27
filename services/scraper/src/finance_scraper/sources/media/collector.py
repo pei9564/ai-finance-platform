@@ -13,8 +13,8 @@ news 一致,只是 source_type 換成 YOUTUBE_* / PODCAST_*,body 預設為空。
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
-from typing import Iterable
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
 
 import feedparser
 
@@ -33,7 +33,8 @@ def _extract_url(entry, source_type: SourceType) -> str | None:
         return entry.get("link") or None
     for enc in entry.get("enclosures", []) or []:
         url = enc.get("url")
-        if url:
+        media_type = str(enc.get('type', ''))
+        if url and (not media_type or media_type.startswith(('audio/', 'video/'))):
             return url
     return entry.get("link") or None
 
@@ -43,8 +44,8 @@ def _entry_published(entry) -> datetime:
         struct = entry.get(attr)
         if struct:
             from time import mktime
-            return datetime.fromtimestamp(mktime(struct), tz=timezone.utc)
-    return datetime.now(timezone.utc)
+            return datetime.fromtimestamp(mktime(struct), tz=UTC)
+    return datetime.now(UTC)
 
 
 class MediaCollector:
@@ -60,7 +61,7 @@ class MediaCollector:
         self.config = config
         self.seen_urls: set[str] = set(seen_urls)
         self.per_channel = per_channel
-        self.since = datetime.now(timezone.utc) - timedelta(days=lookback_days)
+        self.since = datetime.now(UTC) - timedelta(days=lookback_days)
         self.event_type = EventType.VIDEO if _is_youtube(source_type) else EventType.PODCAST
 
     def collect(self) -> list[RawNewsEvent]:
@@ -78,7 +79,15 @@ class MediaCollector:
         return events
 
     def _collect_channel(self, channel) -> list[RawNewsEvent]:
-        feed = feedparser.parse(channel.url)
+        if channel.managed:
+            from finance_scraper.services.source_discovery import fetch_public
+            data, _ = fetch_public(channel.url)
+            feed = feedparser.parse(data)
+        else:
+            feed = feedparser.parse(channel.url)
+        if getattr(channel, 'managed', False) and not feed.get('version') and not feed.entries:
+            from finance_scraper.services.source_discovery import DiscoveryError
+            raise DiscoveryError('來源不是可讀取的 RSS，請檢查訂閱網址。')
         if feed.bozo and not feed.entries:
             logger.warning(f"RSS 解析失敗 ({channel.name}):{feed.bozo_exception}")
             return []

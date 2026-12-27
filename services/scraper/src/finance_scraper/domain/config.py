@@ -37,7 +37,12 @@ class AIConfig(BaseModel):
 class RSSFeedConfig(BaseModel):
     name: str
     url: str
+    managed: bool = False
     lang: str = "en"  # 預設英文,中文來源(如經濟日報)需顯式設 zh 才會被 TranslateStep 跳過
+
+
+class WebPageConfig(RSSFeedConfig):
+    pass
 
 
 class NewsConfig(BaseModel):
@@ -45,16 +50,19 @@ class NewsConfig(BaseModel):
     hackernews_top_n: int = 20
     hackernews_min_score: int = 50
     rss_feeds: list[RSSFeedConfig] = Field(default_factory=list)
+    web_pages: list[WebPageConfig] = Field(default_factory=list)
 
 
 class FinanceConfig(BaseModel):
     """財經來源 — 純 RSS（無 HN），鏡像 NewsConfig 的 rss_feeds 欄位以共用 RSS 解析。"""
     rss_feeds: list[RSSFeedConfig] = Field(default_factory=list)
+    web_pages: list[WebPageConfig] = Field(default_factory=list)
 
 
 class MediaChannelConfig(BaseModel):
     """單一 YouTube 頻道 / Podcast feed 的 RSS 設定。lang 預設 en,中文頻道設 zh 跳翻譯。"""
     name: str
+    managed: bool = False
     url: str  # RSS feed URL (YT: https://www.youtube.com/feeds/videos.xml?channel_id=...)
     lang: str = "en"
 
@@ -102,6 +110,7 @@ DEFAULT_SOURCES: dict[str, SourceConfig] = {
     "news": SourceConfig(enabled=True, steps=["summarize"]),
     "paper": SourceConfig(enabled=True, steps=["summarize"]),
     "finance": SourceConfig(enabled=True, steps=["summarize"]),
+    "release": SourceConfig(enabled=True, steps=[]),
 }
 DEFAULT_OUTPUTS: dict[str, OutputConfig] = {
     "web": OutputConfig(enabled=True),

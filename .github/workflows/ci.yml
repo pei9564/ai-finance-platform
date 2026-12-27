@@ -40,11 +40,31 @@ jobs:
     defaults:
       run:
         working-directory: services/scraper
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --frozen --group dev
+      - run: uv run --no-project --isolated --python 3.12 --with-requirements requirements.txt alembic upgrade head
+        working-directory: database
+        env:
+          PGHOST: localhost
+          PGUSER: test
+          PGPASSWORD: test
+          PGDATABASE: test
       - run: uv run --frozen python -m pytest -q
+        env:
+          TEST_PG_DSN: postgresql://test:test@localhost:5432/test
 
   stt:
     needs: changes

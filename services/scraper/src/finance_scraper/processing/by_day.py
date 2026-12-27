@@ -72,6 +72,7 @@ async def translate_day(
     llm: LLMGateway | None,
     progress: dict | None = None,
     delay_seconds: float = 0.0,
+    category_id: str | None = None,
 ) -> dict[str, int]:
     """把指定發佈日的待翻譯 events 翻成中文。
 
@@ -79,7 +80,7 @@ async def translate_day(
     source=None 表整日所有 source;否則只跑該 source(+feed_name)。
     回傳 {total, updated, failed}。
     """
-    events = await daily.list_events_needing_translation(pub_date, source, feed_name)
+    events = await daily.list_events_needing_translation(pub_date, source, feed_name, category_id=category_id)
     total = len(events)
     if progress is not None:
         progress.update(total=total, done=0, updated=0, failed=0, current=None,
@@ -169,12 +170,13 @@ async def summarize_day(
     ai_config: AIConfig,
     progress: dict | None = None,
     delay_seconds: float = 0.0,
+    category_id: str | None = None,
 ) -> dict[str, int]:
     """把指定發佈日的「已翻譯但無摘要」events 補上摘要。
 
     強制要求 body_lang='zh' — 翻譯先行,prompt 才不必處理多語。
     """
-    events = await daily.list_events_needing_summary(pub_date, source, feed_name)
+    events = await daily.list_events_needing_summary(pub_date, source, feed_name, category_id=category_id)
     total = len(events)
     if progress is not None:
         progress.update(total=total, done=0, updated=0, failed=0, current=None,

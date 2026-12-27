@@ -15,12 +15,11 @@ logger = logging.getLogger(__name__)
 def fetch_article_text(url: str, timeout: float = 15.0, min_length: int = 100) -> str | None:
     """從 URL 抓取文章內文;失敗或內容過短回傳 None。"""
     try:
-        import httpx
         import trafilatura
-        headers = {"User-Agent": "Mozilla/5.0 (compatible; TechIntelBot/1.0)"}
-        r = httpx.get(url, headers=headers, follow_redirects=True, timeout=timeout)
-        r.raise_for_status()
-        text = trafilatura.extract(r.text, include_comments=False, include_tables=False)
+
+        from finance_scraper.services.source_discovery import fetch_public
+        data, _ = fetch_public(url)
+        text = trafilatura.extract(data.decode('utf-8', errors='replace'), include_comments=False, include_tables=False)
         return text if text and len(text) >= min_length else None
     except Exception as e:
         logger.debug(f"抓取內文失敗 {url}：{e}")
