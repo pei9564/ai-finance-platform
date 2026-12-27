@@ -187,36 +187,9 @@ async def seed_briefing():
     return {'sources':sources}
 
 
-def supervise():
+def _controller(marker, uploads, launch, stop):
     import psycopg
-    import uvicorn
     from fastapi import FastAPI
-
-    container = f"finance-e2e-{uuid.uuid4().hex[:12]}"
-    children = {}
-    logs = []
-    folder = tempfile.TemporaryDirectory(prefix="finance-e2e-")
-    marker = Path(folder.name) / "hold"
-    uploads = Path(folder.name) / "uploads"
-    uploads.mkdir()
-    artifacts = HERE / "test-results"
-    artifacts.mkdir(exist_ok=True)
-
-    def launch(name):
-        log = (artifacts / f"{name}-server.log").open("a")
-        logs.append(log)
-        children[name] = subprocess.Popen([sys.executable, str(__file__), name], env=os.environ.copy(), stdout=log, stderr=subprocess.STDOUT)
-        wait_ready(f"http://127.0.0.1:{STT_PORT if name == 'stt' else SCRAPER_PORT}/readyz", children[name])
-
-    def stop(name, force=False):
-        child = children.pop(name, None)
-        if child and child.poll() is None:
-            child.kill() if force else child.terminate()
-            try:
-                child.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait(timeout=5)
 
     controller = FastAPI()
 
@@ -241,6 +214,13 @@ def supervise():
         launch("stt")
         launch("scraper")
         return {"status": "reset"}
+
+    _register_test_controls(controller, marker, uploads, launch, stop)
+    return controller
+
+
+def _register_test_controls(controller, marker, uploads, launch, stop):
+    import psycopg
 
     @controller.post('/age-job/{job_id}')
     def age_job(job_id: str):
@@ -272,31 +252,68 @@ def supervise():
             jobs = conn.execute("SELECT id, status FROM jobs ORDER BY created_at").fetchall()
         return {"transcripts": transcripts, "jobs": jobs, "uploads": len(list(uploads.iterdir()))}
 
-    try:
-        subprocess.run(["docker", "run", "--detach", "--rm", "--name", container,
-                        "-e", "POSTGRES_USER=e2e", "-e", "POSTGRES_PASSWORD=e2e",
-                        "-e", "POSTGRES_DB=e2e", "-p", "127.0.0.1::5432", "postgres:15-alpine"], check=True, stdout=subprocess.DEVNULL)
-        binding = subprocess.check_output(["docker", "port", container, "5432/tcp"], text=True).strip()
-        dsn = f"postgresql://e2e:e2e@{binding}/e2e"
-        os.environ.update(DB_URL=dsn, PG_DSN=dsn, DEVICE="cpu", MODEL="fixture", UPLOAD_DIR=str(uploads),
-                          E2E_HOLD_MARKER=str(marker), STT_BASE_URL=f"http://127.0.0.1:{STT_PORT}", STT_LANGUAGE="", RETENTION_DAYS="7", TRACKING_SCHEDULER_ENABLED="0")
-        deadline = time.monotonic() + 30
-        while True:
+
+def _start_database(container, uploads, marker):
+    import psycopg
+
+    subprocess.run(["docker", "run", "--detach", "--rm", "--name", container,
+                    "-e", "POSTGRES_USER=e2e", "-e", "POSTGRES_PASSWORD=e2e",
+                    "-e", "POSTGRES_DB=e2e", "-p", "127.0.0.1::5432", "postgres:15-alpine"], check=True, stdout=subprocess.DEVNULL)
+    binding = subprocess.check_output(["docker", "port", container, "5432/tcp"], text=True).strip()
+    dsn = f"postgresql://e2e:e2e@{binding}/e2e"
+    os.environ.update(DB_URL=dsn, PG_DSN=dsn, DEVICE="cpu", MODEL="fixture", UPLOAD_DIR=str(uploads),
+                      E2E_HOLD_MARKER=str(marker), STT_BASE_URL=f"http://127.0.0.1:{STT_PORT}", STT_LANGUAGE="", RETENTION_DAYS="7", TRACKING_SCHEDULER_ENABLED="0")
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            with psycopg.connect(dsn, connect_timeout=1):
+                break
+        except psycopg.OperationalError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.1)
+    database = HERE.parent / "database"
+    subprocess.run(
+        ["uv", "run", "--no-project", "--isolated", "--python", "3.12",
+         "--with-requirements", "requirements.txt", "alembic", "upgrade", "head"],
+        cwd=database, check=True,
+        env={**os.environ, "PGHOST": "127.0.0.1", "PGPORT": binding.rsplit(":", 1)[1],
+             "PGUSER": "e2e", "PGPASSWORD": "e2e", "PGDATABASE": "e2e"},
+    )
+
+
+def supervise():
+    import uvicorn
+
+    container = f"finance-e2e-{uuid.uuid4().hex[:12]}"
+    children = {}
+    logs = []
+    folder = tempfile.TemporaryDirectory(prefix="finance-e2e-")
+    marker = Path(folder.name) / "hold"
+    uploads = Path(folder.name) / "uploads"
+    uploads.mkdir()
+    artifacts = HERE / "test-results"
+    artifacts.mkdir(exist_ok=True)
+
+    def launch(name):
+        log = (artifacts / f"{name}-server.log").open("a")
+        logs.append(log)
+        children[name] = subprocess.Popen([sys.executable, str(__file__), name], env=os.environ.copy(), stdout=log, stderr=subprocess.STDOUT)
+        wait_ready(f"http://127.0.0.1:{STT_PORT if name == 'stt' else SCRAPER_PORT}/readyz", children[name])
+
+    def stop(name, force=False):
+        child = children.pop(name, None)
+        if child and child.poll() is None:
+            child.kill() if force else child.terminate()
             try:
-                with psycopg.connect(dsn, connect_timeout=1):
-                    break
-            except psycopg.OperationalError:
-                if time.monotonic() > deadline:
-                    raise
-                time.sleep(0.1)
-        database = HERE.parent / "database"
-        subprocess.run(
-            ["uv", "run", "--no-project", "--isolated", "--python", "3.12",
-             "--with-requirements", "requirements.txt", "alembic", "upgrade", "head"],
-            cwd=database, check=True,
-            env={**os.environ, "PGHOST": "127.0.0.1", "PGPORT": binding.rsplit(":", 1)[1],
-                 "PGUSER": "e2e", "PGPASSWORD": "e2e", "PGDATABASE": "e2e"},
-        )
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=5)
+
+    controller = _controller(marker, uploads, launch, stop)
+    try:
+        _start_database(container, uploads, marker)
         launch("stt")
         asyncio.run(seed())
         launch("scraper")
