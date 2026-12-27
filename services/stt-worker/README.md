@@ -10,7 +10,7 @@
 `kubectl -n finance port-forward service/stt-ai-worker 8001:8000`。
 開啟 <http://localhost:8001>，API 文件在 <http://localhost:8001/docs>。
 設定由 stt-config、Deployment 和 app-secrets 提供。
-逐字稿與 job 狀態都存進 Postgres (`transcripts` / `jobs` 兩張表)；服務啟動時自動套用 `app/infrastructure/schema.sql`。
+逐字稿與 job 狀態都存進 Postgres (`transcripts` / `jobs` 兩張表)；啟動前由平台 Alembic Job 管理資料表。
 
 ## 架構
 
@@ -37,7 +37,6 @@ app/
     repository.py             InMemoryJobRepository (測試用)
     pg_job_repository.py      PostgresJobRepository (正式)
     transcript_repository.py  InMemory / Postgres 兩版 transcript repo
-    schema.sql                啟動時套用,idempotent
     audio_sources.py          yt-dlp / 直連下載 / RSS 解析
     gpu.py · srt.py · naming.py
   api/               FastAPI 路由 / 回應結構 / Web UI

@@ -1,6 +1,6 @@
 # PostgreSQL 15 migrations
 
-Scraper 與 STT 共用一條 Alembic 歷史。目前限隔離副本驗證，正式服務仍使用啟動 DDL，尚未接入 Flux。
+Scraper 與 STT 共用一條 Alembic 歷史。Flux 先執行 finance-schema Job，服務啟動時要求 0002。新增 revision 時須同步更新兩個服務的相容版本檢查，並一起發布。legacy_10.sql 僅供測試舊版升級。
 
 ## 唯讀預檢
 
@@ -19,4 +19,4 @@ Scraper 與 STT 共用一條 Alembic 歷史。目前限隔離副本驗證，正�
 
 ## 上線前
 
-取得新備份，隔離還原並驗證升級。接入使用 Secret 的 K3s Job 和 Flux 相依順序，確認失敗阻擋服務更新後才移除服務端 DDL。若交易失敗，檢查 rollback 後版本。已提交的升級需從備份還原至獨立實例，再驗證切換。
+取得新備份，隔離還原並驗證升級。確認 Flux 相依順序與 Job 狀態。若交易失敗，檢查 rollback 後版本。已提交的升級需從備份還原至獨立實例，再驗證切換。

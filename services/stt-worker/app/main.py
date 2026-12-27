@@ -9,7 +9,6 @@ from __future__ import annotations
 import logging
 import asyncio
 import os
-import pathlib
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -31,8 +30,6 @@ from app.services.worker import TranscriptionWorker
 
 log = logging.getLogger(__name__)
 
-_SCHEMA_PATH = pathlib.Path(__file__).parent / "infrastructure" / "schema.sql"
-
 _DESCRIPTION = (
     "語音轉文字服務。所有轉檔請求 (YouTube 連結 / RSS) 都會排進單一佇列,"
     "由一個 worker 依序處理,佇列滿時回傳 429。\n\n"
@@ -40,13 +37,6 @@ _DESCRIPTION = (
     "直到 `status` 變成 `done`,即可從 `text` 取得逐字稿。逐字稿同時會存進 "
     "PG 的 `transcripts` 表,可用 `transcript_id` 引用。"
 )
-
-
-def _apply_schema(pool: ConnectionPool) -> None:
-    """執行 schema.sql。idempotent — 多次執行不會出錯。"""
-    sql = _SCHEMA_PATH.read_text(encoding="utf-8")
-    with pool.connection() as conn:
-        conn.execute(sql)
 
 
 def create_app(
@@ -128,8 +118,13 @@ def create_app(
     async def lifespan(app: FastAPI):
         if pool is not None:
             pool.open()
-            _apply_schema(pool)
-            log.info("PG schema applied")
+            try:
+                with pool.connection() as conn:
+                    if not conn.execute("SELECT version_num FROM public.alembic_version WHERE version_num = '0002'").fetchone():
+                        raise RuntimeError("Alembic migration required")
+            except BaseException:
+                pool.close()
+                raise
         observer.start()
         job_service.recover_interrupted()
         if run_worker:
