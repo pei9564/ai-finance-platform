@@ -1,0 +1,22 @@
+# PostgreSQL 15 migrations
+
+Scraper 與 STT 共用一條 Alembic 歷史。目前限隔離副本驗證，正式服務仍使用啟動 DDL，尚未接入 Flux。
+
+## 唯讀預檢
+
+在 ASUS 的 repo 根目錄執行 `python3 database/check_k3s.py`。透過 sudo k3s kubectl 連到 finance/postgres-0，讀取 catalog。PASS 表示未納管的 public 結構符合 0001。差異需人工核對，不可直接 stamp。
+
+## 隔離測試
+
+使用 Python 3.12 及獨立 PostgreSQL 15。在 database 目錄執行 `python -m pip install -r requirements.txt`，設定 libpq PGHOST、PGDATABASE、PGUSER，密碼使用 PGPASSFILE 或 Secret。執行 `python -m unittest discover -v`。測試帳號需有 CREATEDB，只清除測試建立的隨機資料庫。
+
+確認連到隔離還原副本後，在 database 執行 `alembic upgrade head`，再重跑一次。對照備份逐表核驗筆數、內容、序列與 jobs.transcript_id。此操作不合併業務資料。
+
+- 0001 建立原始 10 張表，已符合基線時只登記版本。
+- 0002 增加閱讀與 STT 結構、索引及相容歷史。既有 19 張表需符合結構與三筆 STT checksum，保留原始時間。新庫記錄等效 DDL 的 checksum。
+- 比對範圍見 migrations/catalog.sql，固定 PG15 輸出，未涵蓋權限及函式。版本不符、結構漂移或 advisory lock 衝突時停止。禁止直接 stamp 或破壞性降版。
+- 新 revision 須在乾淨副本生成排序 catalog JSON，更新 env.py 的 HISTORY 及版本驗證，保留舊基線。不要用正式庫輸出覆蓋預期結構。
+
+## 上線前
+
+取得新備份，隔離還原並驗證升級。接入使用 Secret 的 K3s Job 和 Flux 相依順序，確認失敗阻擋服務更新後才移除服務端 DDL。若交易失敗，檢查 rollback 後版本。已提交的升級需從備份還原至獨立實例，再驗證切換。
