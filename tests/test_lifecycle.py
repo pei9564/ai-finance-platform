@@ -50,3 +50,10 @@ class LifecycleTests(unittest.TestCase):
                 ops, 'lookup', return_value={'spec': {'suspend': True}}), self.assertRaises(ops.CheckFailed):
             ops.enable(self.k)
         self.k.run.assert_not_called()
+
+    def test_dry_run_redacts_pod_template(self):
+        self.k.run.side_effect = RuntimeError('private spec.template field is immutable')
+        with self.assertRaises(ops.CheckFailed) as ctx:
+            ops.dry_run(self.k, {'kind': 'Job', 'metadata': {'name': 'finance-schema'}})
+        self.assertIn('Job/finance-schema (immutable)', str(ctx.exception))
+        self.assertNotIn('private', str(ctx.exception))
