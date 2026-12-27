@@ -11,10 +11,8 @@ GET  /api/collections/{key}/{YYYY-MM} → 取該 collection 該月內容
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
-import re
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -23,37 +21,23 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, Field
 
 from finance_scraper.observability import Observability
 from finance_scraper.services.briefing_api import router as briefing_router
+from finance_scraper.services.feeds_api import router as feeds_router
+from finance_scraper.services.library_api import router as library_router
+from finance_scraper.services.responses import no_cache_json
 from finance_scraper.services.config_service import effective_config
 from finance_scraper.services.reading_categories_api import router as categories_router
 from finance_scraper.services.tracking_api import router as tracking_router
-from finance_scraper.outputs.site_generator import DATA_URL_PREFIX, SOURCE_LABELS, build_html, load_page
-from finance_scraper.storage import bookmarks, close_pool, daily, digests, get_pool, init_schema, releases as releases_store, trending
+from finance_scraper.outputs.site_generator import build_html, load_page
+from finance_scraper.storage import close_pool, daily, get_pool, init_schema
 
 logger = logging.getLogger(__name__)
 
 observer = Observability('scraper')
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 _VENV_PYTHON = PROJECT_ROOT / ".venv" / "bin" / "python"
-
-_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_MONTH_RE = re.compile(r"^\d{4}-\d{2}$")
-
-
-# 已知 collection 的 metadata。新增 collection = 在這裡加一筆，前端會自動列出。
-# type 對應前端 renderer dispatch 表（monthly-list / bookmarks）。
-COLLECTIONS_REGISTRY: list[dict] = [
-    {"key": "trending-repos", "label": "🚀 熱門 AI Repo",
-     "type": "monthly-list", "backend": "trending"},
-    {"key": "releases",       "label": "📦 GitHub Releases",
-     "type": "releases",      "backend": "releases"},
-    {"key": "bookmarks",      "label": "⭐ 我的收藏",
-     "type": "bookmarks",     "backend": "bookmarks"},
-]
-
 
 # ── pipeline 狀態 ────────────────────────────────────────────────────────────
 _run_lock = asyncio.Lock()
@@ -168,7 +152,7 @@ async def metrics():
 
 @app.get('/api/diagnostics')
 async def diagnostics():
-    return _no_cache_json({'pipeline': _run_state, 'temporary_disk': observer.disk('/tmp'),
+    return no_cache_json({'pipeline': _run_state, 'temporary_disk': observer.disk('/tmp'),
                            'notifications_enabled': bool(observer.webhook)})
 
 
@@ -218,7 +202,7 @@ app.include_router(briefing_router)
 @app.get("/healthz")
 async def healthz():
     """Liveness — 只證明進程還活著,不碰 DB/LLM,讓 k8s 不會因下游慢而誤殺 pod。"""
-    return _no_cache_json({"status": "ok"})
+    return no_cache_json({"status": "ok"})
 
 
 @app.get("/readyz")
@@ -234,213 +218,11 @@ async def readyz():
             content={"status": "unavailable", "error": str(e)},
             headers={"Cache-Control": "no-cache"},
         )
-    return _no_cache_json({"status": "ready"})
+    return no_cache_json({"status": "ready"})
 
 
-@app.get(f"{DATA_URL_PREFIX}manifest.json")
-async def manifest():
-    dates = await daily.list_dates()
-    sources = [{"key": k, "label": v} for k, v in SOURCE_LABELS.items()]
-    return _no_cache_json({"dates": dates, "sources": sources})
-
-
-@app.get(DATA_URL_PREFIX + "{date}.json")
-async def daily_json(date: str):
-    if not _DATE_RE.match(date):
-        raise HTTPException(400, "日期格式錯誤")
-    data = await daily.load_run(date)
-    if data is None:
-        raise HTTPException(404, f"找不到日報：{date}")
-    return _no_cache_json(data)
-
-
-@app.get("/api/feeds")
-async def list_feeds():
-    """日報 sidebar 用 — 列出所有 (source, feed_name) 及其總數/缺摘要數。"""
-    feeds = await daily.list_feeds()
-    return _no_cache_json({"feeds": feeds})
-
-
-@app.get("/api/feeds/events")
-async def feed_events(source: str | None = None, feed_name: str | None = None,
-                      limit_dates: int = 30, event_uid: str | None = None,
-                      category_id: str | None = None):
-    """依 feed 撈最近 N 天的事件,server 端已按日期分組。"""
-    if source is not None and source not in SOURCE_LABELS:
-        raise HTTPException(400, f"未知 source：{source}")
-    groups = await daily.load_feed_events(
-        source, feed_name, limit_dates, event_uid if category_id is None else None, category_id, recent_only=False,
-    )
-    return _no_cache_json({"source": source, "feed_name": feed_name, "category_id": category_id, "groups": groups})
-
-
-# ── collections ─────────────────────────────────────────────────────────────
-async def _collection_months(coll: dict) -> list[str]:
-    if coll["backend"] == "trending":
-        return await trending.list_months()
-    if coll["backend"] == "bookmarks":
-        return await bookmarks.months()
-    if coll["backend"] == "releases":
-        return []  # releases 不依月份分頁,前端直接 fetch /api/collections/releases
-    return []
-
-
-@app.get("/api/collections")
-async def list_collections():
-    out = []
-    for c in COLLECTIONS_REGISTRY:
-        public = {"key": c["key"], "label": c["label"], "type": c["type"]}
-        public["months"] = await _collection_months(c)
-        out.append(public)
-    return _no_cache_json({"collections": out})
-
-
-@app.get("/api/collections/{key}/{month}")
-async def get_collection_month(key: str, month: str):
-    if not _MONTH_RE.match(month):
-        raise HTTPException(400, "月份格式錯誤")
-    coll = next((c for c in COLLECTIONS_REGISTRY if c["key"] == key), None)
-    if coll is None:
-        raise HTTPException(404, "未知 collection")
-    if coll["backend"] == "trending":
-        data = await trending.load_month(month)
-        if data is None:
-            raise HTTPException(404, "找不到該月份")
-        return _no_cache_json(data)
-    if coll["backend"] == "bookmarks":
-        items = await bookmarks.list_by_month(month)
-        return _no_cache_json({"month": month, "count": len(items), "items": items})
-    raise HTTPException(404, "未知 backend")
-
-
-@app.get("/api/collections/releases")
-async def get_releases_collection(days: int = 180):
-    """回傳近 N 天 releases,前端負責依 repo 分組與排序。"""
-    if days < 1 or days > 3650:
-        raise HTTPException(400, "days 必須在 1..3650")
-    items = await releases_store.list_recent(days=days)
-    return _no_cache_json({"days": days, "count": len(items), "items": items})
-
-
-@app.get("/api/collections/bookmarks/{month}/digest")
-async def get_bookmark_digest(month: str):
-    if not _MONTH_RE.match(month):
-        raise HTTPException(400, "月份格式錯誤")
-    cached = await digests.get("bookmarks", month)
-    if cached:
-        return _no_cache_json({
-            "digest": cached["digest_text"],
-            "model": cached.get("model"),
-            "source_count": cached.get("source_count"),
-            "generated_at": cached.get("generated_at"),
-        })
-    return _no_cache_json({"digest": None, "generated_at": None})
-
-
-@app.post("/api/collections/bookmarks/{month}/digest")
-async def post_bookmark_digest(month: str):
-    if not _MONTH_RE.match(month):
-        raise HTTPException(400, "月份格式錯誤")
-    try:
-        return _no_cache_json(await _generate_bookmark_digest(month))
-    except Exception as e:
-        logger.exception("產生摘要失敗")
-        raise HTTPException(500, str(e))
-
-
-# ── bookmarks ───────────────────────────────────────────────────────────────
-@app.get("/api/bookmarks/uids")
-async def bookmark_uids():
-    uids = sorted(await bookmarks.list_uids())
-    return _no_cache_json({"uids": uids})
-
-
-class BookmarkRequest(BaseModel):
-    """前端送整包 daily event 物件;這裡只強制驗證收藏必要的三欄,其餘欄位
-    (uid / repo / feed_name / categories / created_at ...)以 extra=allow 原樣透傳給 storage。"""
-    model_config = ConfigDict(extra="allow")
-    source: str = Field(min_length=1)
-    url: str = Field(min_length=1)
-    title: str = Field(min_length=1)
-
-
-@app.post("/api/bookmarks", status_code=201)
-async def add_bookmark(payload: BookmarkRequest):
-    return _no_cache_json(await bookmarks.add(payload.model_dump()))
-
-
-@app.delete("/api/bookmarks/{uid}")
-async def delete_bookmark(uid: str):
-    if not uid:
-        raise HTTPException(400, "缺少 uid")
-    ok = await bookmarks.remove(uid)
-    if not ok:
-        raise HTTPException(404, "找不到 uid")
-    return _no_cache_json({"deleted": True})
-
-
-@app.delete("/api/events/{uid}")
-async def delete_event(uid: str, remove_bookmark: bool = False):
-    """預設保留收藏，只有使用者明確選擇時才同步移除。"""
-    if not uid:
-        raise HTTPException(400, "缺少 uid")
-    ok = await daily.delete_event(uid, remove_bookmark=remove_bookmark)
-    if not ok:
-        raise HTTPException(404, "找不到事件")
-    return _no_cache_json({"deleted": True})
-
-
-@app.get('/api/events/{uid}/export')
-async def export_event(uid: str, format: str = 'json'):
-    event = await daily.get_event_by_uid(uid)
-    if event is None:
-        raise HTTPException(404, 'event not found')
-    if format == 'json':
-        content, media, ext = json.dumps(event, ensure_ascii=False, indent=2), 'application/json', 'json'
-    elif format == 'markdown':
-        # Original text appears once in its own section, keeping metadata readable.
-        meta = dict(event.get('processing') or {})
-        original = meta.pop('original_body', None)
-        provenance = json.dumps(meta, ensure_ascii=False, indent=2)
-        content = ('# ' + event['title'] + '\n\n來源：' + event['url'] +
-                   '\n\n發佈時間：' + event['created_at'] + '\n\n## 處理紀錄\n\n```json\n' + provenance +
-                   '\n```\n\n## 摘要\n\n' + (event.get('ai_summary') or '') +
-                   '\n\n## 內文／逐字稿\n\n' + (event.get('body') or ''))
-        if original:
-            content += '\n\n## 翻譯前原文\n\n' + original
-        media, ext = 'text/markdown', 'md'
-    else:
-        raise HTTPException(422, 'format: json / markdown')
-    return Response(content, media_type=media,
-                    headers={'Content-Disposition': f'attachment; filename="event.{ext}"'})
-
-
-class ReadingRequest(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    read: bool | None = None
-    later: bool | None = None
-    hidden: bool | None = None
-
-
-def _reading_flags(state):
-    """Keep note content and timestamps out of the public reading flags."""
-    return {key: state[key] for key in ("read", "later", "hidden") if key in state}
-
-
-@app.get('/api/reading')
-async def reading_states():
-    from finance_scraper.storage import reading
-    states = await reading.list_states()
-    return _no_cache_json({uid: _reading_flags(state) for uid, state in states.items()})
-
-
-@app.patch('/api/events/{uid}/reading')
-async def set_reading(uid: str, payload: ReadingRequest):
-    from finance_scraper.storage import reading
-    state = await reading.update(uid, payload.model_dump(exclude_none=True))
-    if state is None:
-        raise HTTPException(404, '找不到內容')
-    return _no_cache_json(_reading_flags(state))
+app.include_router(feeds_router)
+app.include_router(library_router)
 
 
 @app.get("/api/llm-health")
@@ -457,7 +239,7 @@ async def get_llm_health():
         cfg = AppConfig(**yaml.safe_load(f))
     client = LLMGatewayClient(cfg.ai)
     ok = await asyncio.to_thread(client.health, 5.0)
-    return _no_cache_json({
+    return no_cache_json({
         "ok": ok,
         "base_url": client.base_url,
         "model": client.model or "(auto-detect)",
@@ -476,13 +258,13 @@ async def get_status():
             file_prog = pipeline_progress.read()
             if file_prog:
                 out["progress"] = file_prog
-    return _no_cache_json(out)
+    return no_cache_json(out)
 
 
 @app.get("/api/monthly-status")
 async def get_monthly_status():
     async with _monthly_lock:
-        return _no_cache_json(dict(_monthly_state))
+        return no_cache_json(dict(_monthly_state))
 
 
 @app.post("/api/run")
@@ -492,7 +274,7 @@ async def run_pipeline(date: str | None = None, tracking_ids: list[str] | None =
             raise HTTPException(409, "pipeline 正在執行中")
         _run_state.update(running=True, date=date, mode="source" if tracking_ids else "full", error=None, tracking_ids=tracking_ids)
     _schedule(_spawn_pipeline(date, tracking_ids), 'collect')
-    return _no_cache_json({"started": True, "date": date, "mode": "full"})
+    return no_cache_json({"started": True, "date": date, "mode": "full"})
 
 
 @app.post("/api/transcribe-event")
@@ -518,14 +300,14 @@ async def post_transcribe_event(uid: str):
     asyncio.create_task(_run_transcribe(
         uid, event["url"], event["title"], event.get("feed_name"),
     ))
-    return _no_cache_json({"uid": uid, "status": "running"})
+    return no_cache_json({"uid": uid, "status": "running"})
 
 
 @app.get("/api/transcribe-event/status")
 async def get_transcribe_status(uid: str):
     if not uid:
         raise HTTPException(400, "需要 uid 參數")
-    return _no_cache_json(_transcribe_jobs.get(uid) or {"status": "idle"})
+    return no_cache_json(_transcribe_jobs.get(uid) or {"status": "idle"})
 
 
 @app.post("/api/translate-day")
@@ -546,7 +328,7 @@ async def post_translate_day(
         _run_state.update(running=True, date=date,
                           mode=f"translate:{scope}", error=None)
     _schedule(_run_translate_day(date, source, feed_name, category_id), 'translate')
-    return _no_cache_json({"started": True, "date": date,
+    return no_cache_json({"started": True, "date": date,
                            "source": source, "feed_name": feed_name})
 
 
@@ -567,7 +349,7 @@ async def post_summarize_day(
         _run_state.update(running=True, date=date,
                           mode=f"summarize:{scope}", error=None)
     _schedule(_run_summarize_day(date, source, feed_name, category_id), 'summarize')
-    return _no_cache_json({"started": True, "date": date,
+    return no_cache_json({"started": True, "date": date,
                            "source": source, "feed_name": feed_name})
 
 
@@ -579,13 +361,13 @@ async def post_run_monthly():
         month = date_t.today().strftime("%Y-%m")
         _monthly_state.update(running=True, month=month, error=None)
     asyncio.create_task(_run_monthly_task())
-    return _no_cache_json({"started": True, "month": month})
+    return no_cache_json({"started": True, "month": month})
 
 
 @app.get("/api/releases-status")
 async def get_releases_status():
     async with _releases_lock:
-        return _no_cache_json(dict(_releases_state))
+        return no_cache_json(dict(_releases_state))
 
 
 @app.post("/api/run-releases")
@@ -597,14 +379,10 @@ async def post_run_releases(lookback: int = 180):
             raise HTTPException(409, "releases pipeline 正在執行中")
         _releases_state.update(running=True, lookback=lookback, error=None)
     asyncio.create_task(_run_releases_task(lookback))
-    return _no_cache_json({"started": True, "lookback": lookback})
+    return no_cache_json({"started": True, "lookback": lookback})
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────
-def _no_cache_json(payload) -> JSONResponse:
-    return JSONResponse(content=payload, headers={"Cache-Control": "no-cache"})
-
-
 async def _spawn_pipeline(date: str | None, tracking_ids: list[str] | None = None) -> None:
     from finance_scraper.pipeline import progress as pipeline_progress
     pipeline_progress.clear()  # 清掉前次殘留,避免 /api/status 撿到舊資料
@@ -754,37 +532,6 @@ async def _run_releases_task(lookback: int) -> None:
     except Exception as e:
         async with _releases_lock:
             _releases_state.update(running=False, error=str(e))
-
-
-async def _generate_bookmark_digest(month: str) -> dict:
-    """同步產生並寫入該月收藏的 LLM 回顧；回傳同 GET 的格式。"""
-    import yaml
-    from dotenv import load_dotenv
-
-    from finance_scraper.domain import AppConfig
-    from finance_scraper.infrastructure import LLMGatewayClient
-    from finance_scraper.processing.bookmark_digest import BookmarkDigester
-
-    items = await bookmarks.list_by_month(month)
-    if not items:
-        return {"digest": None, "generated_at": None, "source_count": 0}
-
-    load_dotenv()
-    with open(PROJECT_ROOT / "config" / "repos.yaml", encoding="utf-8") as f:
-        cfg = AppConfig(**yaml.safe_load(f))
-    llm = LLMGatewayClient(cfg.ai)
-
-    # Digester 是同步呼叫；丟 thread 避免擋 event loop
-    digest_text = await asyncio.to_thread(BookmarkDigester(llm).digest, month, items)
-    model = getattr(llm, "model", None) or None
-    await digests.set("bookmarks", month, digest_text, model, len(items))
-    cached = await digests.get("bookmarks", month) or {}
-    return {
-        "digest": digest_text,
-        "model": cached.get("model"),
-        "source_count": cached.get("source_count", len(items)),
-        "generated_at": cached.get("generated_at"),
-    }
 
 
 def cli() -> None:
