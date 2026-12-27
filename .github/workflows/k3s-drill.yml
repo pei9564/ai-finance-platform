@@ -61,13 +61,7 @@ jobs:
           make flux-install
           make flux-install
           make flux-check
-          kubectl create -f - <<'YAML'
-          apiVersion: node.k8s.io/v1
-          kind: RuntimeClass
-          metadata:
-            name: nvidia
-          handler: nvidia
-          YAML
+          kubectl get runtimeclass nvidia
           make flux-preview
           test -z "$(kubectl -n finance get deploy stt-ai-worker --ignore-not-found -o name)"
           if systemctl is-active docker.service; then exit 1; fi
