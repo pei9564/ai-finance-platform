@@ -106,16 +106,3 @@ spec:
           hostPath:
             path: /opt/hf-cache           # Host 上的固定路徑，避免重下載模型
             type: DirectoryOrCreate
-
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: stt-uploads
-  namespace: finance
-spec:
-  accessModes: [ReadWriteOnce]
-  storageClassName: local-path
-  resources:
-    requests:
-      storage: 10Gi
