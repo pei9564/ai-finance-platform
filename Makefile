@@ -28,6 +28,9 @@ help:
 	  'make flux-status / flux-reconcile   Inspect or request GitOps sync' \
 	  'make flux-suspend / flux-resume     Pause or resume apps and schema' \
 	  'make k8s-target            Show context/API server (KUBE_CONFIG=/path supported)' \
+	  'make doctor PHASE=pre ROLE=gpu  Check versions (post after GitOps)' \
+	  'make flux-install / flux-check  Install once per cluster and inspect RBAC' \
+	  'make flux-preview / flux-enable Review then activate schema and services' \
 	  'make k8s-doctor            Check nodes, GPU, Secrets and storage (read-only)' \
 	  'make k8s-gpu-render        Preview the pinned NVIDIA device plugin' \
 	  'make k8s-gpu-install       Install the GPU plugin after runtime setup' \
@@ -132,3 +135,13 @@ k8s-verify: k8s-target
 
 k8s-smoke-stt: k8s-target
 	$(PYTHON) "$(ROOT)/scripts/smoke_test_stt.py" $(CLUSTER_ARGS) --submit
+
+ROLE ?= server
+PHASE ?= post
+.PHONY: doctor flux-install flux-check flux-preview flux-enable
+doctor: k8s-target
+	@$(PYTHON) "$(ROOT)/scripts/lifecycle.py" $(CLUSTER_ARGS) doctor --role "$(ROLE)" --phase "$(PHASE)"
+	@if [ "$(PHASE)" = post ] && [ "$(ROLE)" != cpu-agent ]; then $(PYTHON) "$(ROOT)/scripts/k8s_doctor.py" $(CLUSTER_ARGS) --overlay "$(if $(filter gpu,$(ROLE)),homelab,cpu)"; fi
+
+flux-install flux-check flux-preview flux-enable: k8s-target
+	@$(PYTHON) "$(ROOT)/scripts/lifecycle.py" $(CLUSTER_ARGS) $(patsubst flux-%,%,$@)

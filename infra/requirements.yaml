@@ -1,0 +1,15 @@
+verified_host: Ubuntu 24.04.3 LTS
+runtime: containerd
+k3s: v1.35.5+k3s1
+kubectl: v1.35.5
+flux:
+  namespace: flux-system
+  cli: v2.10.2
+  controllers:
+    source-controller: v1.10.3
+    kustomize-controller: v1.10.3
+gpu:
+  driver: '595.99.02'
+  toolkit: 1.19.0
+  device_plugin: v0.17.0
+  unverified_install_candidate: v0.20.1
