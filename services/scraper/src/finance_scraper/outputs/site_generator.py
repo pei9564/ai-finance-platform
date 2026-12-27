@@ -31,13 +31,25 @@ def build_html() -> str:
     return _HTML_TEMPLATE.replace("__DATA_PREFIX__", DATA_URL_PREFIX).replace("__STT_PUBLIC_URL__", escape(os.getenv("STT_PUBLIC_URL", ""), quote=True))
 
 
+# Keep the existing single script scope and initialization order.
+_PAGE_SCRIPTS = {
+    "home": ('workspace', 'feeds', 'collections', 'pipeline', 'releases', 'cards', 'bookmarks', 'reading'),
+    "briefing": ('workspace', 'preferences', 'editions', 'plans', 'feedback'),
+    "tracking": ('workspace', 'categories', 'sources', 'editor', 'actions'),
+}
+
+
 def load_page(name: str) -> str:
     """Assemble local assets before substituting runtime settings."""
     page = Path(__file__).with_name("templates") / f"{name}.html"
+    script = "".join(
+        (page.parent / name / f"{part}.js").read_text(encoding="utf-8")
+        for part in _PAGE_SCRIPTS[name]
+    )
     return (
         page.read_text(encoding="utf-8")
         .replace("__PAGE_CSS__", page.with_suffix(".css").read_text(encoding="utf-8"))
-        .replace("__PAGE_JS__", page.with_suffix(".js").read_text(encoding="utf-8"))
+        .replace("__PAGE_JS__", script)
     )
 
 
