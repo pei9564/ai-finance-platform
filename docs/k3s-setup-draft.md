@@ -5,27 +5,19 @@
 - [K3s＋Tailscale 兩節點安裝](k3s-tailscale-setup.md)
 - [Kustomize 應用部署、儲存與遷移](../k8s/README.md)
 
-應用統一透過 `make k8s-diff`／`make k8s-deploy` 部署。
-不再逐一 apply 舊的頂層 manifests，也不沿用舊的 containerd 覆寫與 Dashboard 安裝流程。
+已由 Flux 接管的叢集依 [GitOps 說明](../k8s/gitops/README.md) 管理應用。
+日常使用 [K3s 備份還原工具](backup-and-restore.md)。
 
-## K3s 備份與還原
+## 舊版資料移轉
 
-已在 K3s 執行的系統，使用 [DB＋uploads 備份還原工具](backup-and-restore.md)：
-`make k8s-backup`／`make k8s-restore BACKUP_SOURCE=...`。
-下方手動流程僅供從 Compose 遷移至 K3s。
-
-## Compose 資料遷移
-
-使用自己設定的資料庫使用者與名稱。先停掉會寫入資料的應用，再匯出資料庫；
-以下從容器環境讀取 POSTGRES_USER／POSTGRES_DB，不會列出密碼：
+保留原 PostgreSQL 和 uploads volumes、模型快取與備份。舊版備份格式與 K3s 不同。
+在隔離目錄使用最後一版舊工具檢查舊備份，不要對正式環境執行舊版還原指令。
 
 ```bash
-docker compose stop finance-scraper-service stt-ai-worker
-docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > finance_db.dump
+git show 294bbf28f584cebd77ceb187c54253263e186213:scripts/compose_backup.py | python3 - verify --directory "$BACKUP_SOURCE"
 ```
 
-確認 dump 成功且非空，再備份 uploads；`make stop` 可停止其餘容器並保留 volumes。
-若使用 local／dev Compose 模式，以上 Docker Compose 指令需帶上相同 override files。
+核對備份日期、資料庫及音檔。先在隔離測試環境驗證還原，勿直接覆蓋正式資料庫。
 
 在目的叢集建立 namespace、Secrets 後，先在選定 overlay 的 `kustomization.yaml`
 暫時加入以下設定，確保還原期間應用不會先啟動或恢復工作：
@@ -42,7 +34,7 @@ replicas:
 make k8s-diff
 make k8s-deploy
 kubectl -n finance rollout status statefulset/postgres --timeout=180s
-kubectl -n finance cp finance_db.dump postgres-0:/tmp/finance_db.dump
+kubectl -n finance cp "$BACKUP_SOURCE/postgres.dump" postgres-0:/tmp/finance_db.dump
 ```
 
 以下還原會覆寫目的資料庫已有物件，只對預定的遷移目的 DB 執行：

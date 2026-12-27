@@ -31,13 +31,6 @@ jobs:
       - run: python3 -m pip install PyYAML==6.0.2
       - name: Check administration tools
         run: python3 -m unittest discover -s tests -v
-      - name: Validate Compose combinations
-        run: |
-          for mode in registry local dev; do
-            for device in cpu cuda; do
-              make config MODE="$mode" DEVICE="$device" ENV_FILE=.env.example
-            done
-          done
       - name: Render and validate Kubernetes schemas
         shell: bash
         run: |

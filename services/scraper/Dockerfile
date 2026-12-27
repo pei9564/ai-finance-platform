@@ -17,7 +17,6 @@ COPY src ./src
 RUN pip install -e .
 
 # 內建一份預設 config；k3s 可用 ConfigMap 掛 /app/config 覆蓋，
-# local compose 也會 mount ./config 覆蓋這份預設。
 COPY config ./config
 
 # Non-root：k3s 若啟用 PodSecurity restricted 不會擋

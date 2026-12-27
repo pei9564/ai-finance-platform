@@ -8,14 +8,14 @@
 | 只有 stt-worker 程式碼 | STT | 執行 |
 | 兩個服務、共用程式或映像建置流程 | 兩者 | 執行 |
 | 只有 E2E | 無 | 執行 |
-| 只有文件、Compose 或 Kustomize | 無 | 略過 |
+| 只有文件或 Kustomize | 無 | 略過 |
 | 手動執行 Platform CI | 兩者，禁止發布 | 執行 |
 
 ## 驗收步驟
 
 1. 執行 `git merge-base --is-ancestor 26febfe HEAD` 及 `git merge-base --is-ancestor 7d7c854 HEAD`。兩個指令都應成功。
 2. 執行 `python3 -m unittest discover -s tests` 驗證建置選擇、映像版本檢查和管理腳本。
-3. 以 `make config ENV_FILE=.env.example MODE=dev DEVICE=cpu` 驗證 Compose。CI 覆蓋三種模式與兩種裝置。執行 `make k8s-check` 離線渲染所有 overlay。
+3. 執行 `make k8s-check` 離線渲染所有 overlay。
 4. 在各服務目錄依 CI 使用隔離環境執行 pytest。資料庫測試只使用新建的測試 PostgreSQL。
 5. 依 [E2E 說明](../../../e2e/README.md) 執行瀏覽器測試。確認轉錄、重試、中斷恢復、閱讀及匯出。
 6. 在 PR 檢查兩個映像的建置結果，確認發布工作被略過。實際發布、GPU 推論與叢集部署另行驗證。

@@ -47,7 +47,6 @@ models/
 
 # Docs / dev-only files
 README.md
-docker-compose.yml
 requirements-dev.txt
 tests/
 .dockerignore

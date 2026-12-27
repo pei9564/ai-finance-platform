@@ -1,6 +1,6 @@
 # AI Finance Platform
 
-自建雙節點 K3s 平台，將法說會、Podcast 和 YouTube 影音轉成可搜尋的逐字稿與附來源的 AI 筆記。資料擷取和推論服務各自建置、部署，共用 PostgreSQL。開發時可透過 Docker Compose 在 CPU 上執行。
+自建 K3s 平台，將法說會、Podcast 和 YouTube 影音轉成可搜尋的逐字稿與附來源的 AI 筆記。資料擷取和推論服務各自建置、部署，共用 PostgreSQL。
 
 | 元件 | 職責 |
 |---|---|
@@ -33,109 +33,31 @@ flowchart TB
 ```
 
 關鍵設計選擇:
-- **Compose 的 PG / Redis 不貼 watchtower label** — 自動更新只動 scraper/stt 的 application image,stateful 服務手動升級
-- **vLLM 跑在 host 而非 compose 內** — GPU 直通效率較高、模型權重重啟成本大;`host.docker.internal` 從容器連回 host
 - **scraper 透過 STT HTTP API 整合** — 提交任務後輪詢結果，STT 自己管理任務與逐字稿；scraper 將結果寫回事件正文
 - **STT 任務持久化** — PG 保存來源描述；單一 worker 使用程序內佇列，重啟時從 PG 恢復未完成任務；上傳音檔保存於 volume / PVC
 
 ---
 
-## Port 對應
+## K3s 部署入口
 
-主機同時跑其他專案,host port 全部避讓:
-
-| Service | 容器內 | Host | 避讓對象 |
-|---|---|---|---|
-| Redis | 6379 | **6380** | 其他專案佔的 6379 |
-| PostgreSQL | 5432 | **5433** | 其他專案佔的 5432 |
-| scraper | 8080 | **8080** (`SCRAPER_PORT` 可改) | — |
-| stt | 8000 | **8001** | scraper 佔的 8000 |
-
----
-
-## 部署
-
-> Image 目前置於 GHCR。完整跑起來需要相對應的環境變數與 credential；若只需了解架構，閱讀本 README 與 `docker-compose.yml` 即可。
-
-前置:
-- Docker + Docker Compose v2
-- NVIDIA Container Toolkit (若 STT 走 `STT_DEVICE=cuda`)
-- `docker login ghcr.io` (拉 private image 必要)
+ASUS 單節點使用 [Flux 自動部署](k8s/gitops/README.md)。執行 `make k8s-target` 確認叢集，
+再用 `make k8s-status` 查看 Pod、Service 和 PVC。已由 Flux 接管的應用透過 Git 更新。
+用兩個終端機分別轉發服務，確認連線來自 finance namespace。
 
 ```bash
-cd ai-finance-platform
-make init       # 已有 .env 時不覆寫
-# 編輯 .env：POSTGRES_PASSWORD、GITHUB_TOKEN、LLM endpoint / model / API key
-make login      # private GHCR image 才需要，登入提示時貼上可讀 packages 的 PAT
-make up         # 拉已發布 image，啟動 PostgreSQL、Redis、scraper、STT
+make k8s-forward
+kubectl -n finance port-forward service/stt-ai-worker 8001:8000
 ```
 
-預設 `MODE=registry DEVICE=cuda`。`make up` 會拉取 `.env` 的 `SCRAPER_IMAGE` / `STT_IMAGE`，並更新 image 已改變的 container。Makefile 的 `DEVICE` 決定 STT 裝置，優先於 `.env` 的 `STT_DEVICE`；CPU 啟動用 `make up DEVICE=cpu`，同時移除 NVIDIA device reservation。
-
-入口：scraper <http://localhost:8080>（可用 `SCRAPER_PORT` 調整），STT <http://localhost:8001>。首次載入 Whisper 會下載模型，請用 `make logs` 查看進度。
-
-LLM gateway 維持外部服務，由 `.env` 的 `VLLM_BASE_URL` 連接本地 vLLM 或雲端相容 API；`make up` 不會啟動模型 gateway。
-
-| 指令 | 用途 |
-|---|---|
-| `make help` | 列出所有指令 |
-| `make images` | 查看選用 image 名稱，不顯示 credentials |
-| `make update` | 拉取 image 並套用更新 |
-| `make ps` / `make logs` | 查看服務狀態 / 持續追蹤 log |
-| `make down` | 關閉服務，保留 PG 與上傳音檔 volumes |
-| `make config` | 驗證 Compose 設定，不輸出 secrets |
-| `make auto-update` | 額外啟動 Watchtower（需 Docker registry 登入資訊） |
-| `make e2e-setup` / `make e2e` | 安裝 / 執行隔離的 Playwright 測試 |
-
-Watchtower 預設不由 `make up` 啟動；要自動更新才另外執行 `make auto-update`。Redis 雖尚未被應用使用，仍隨核心服務啟動。
-
-### Image registry
-
-[Platform CI](.github/workflows/ci.yml) 共用[映像建置流程](.github/workflows/build-image.yml)，維持原本的 GitHub Container Registry（GHCR）路徑。
-
-- `ghcr.io/pei9564/ai-finance-platform/scraper:latest`
-- `ghcr.io/pei9564/ai-finance-platform/stt-worker:latest`
-
-可在 [GitHub Packages](https://github.com/pei9564?tab=packages) 查看已發布的 package 與版本。這裡是 CI 設定的目標；本地 commit 尚未 push 時，registry 不會含有那些修正。
-
-PR 只測試與建置。main 通過驗證後，受影響的服務會發布 `latest` 和 `sha-<短 SHA>`。推送 `v*.*.*` 標籤會為兩個服務建置版本映像。手動執行 Platform CI 會測試並建置兩個服務，不會發布。
-
-首次切換前，先確認兩個 GHCR package 的 Manage Actions access 已授予本 repo 寫入權限。原服務 repo 的工作流程仍可更新相同標籤，切換時應避免兩邊同時發布。
-
-### 本地程式與開發模式
-
-只需一份 checkout。根目錄 Compose 沿用專案名稱 `ai-finance-infra`，以便找到既有的 named volumes。原先有自訂名稱的環境請沿用相同的 `COMPOSE_PROJECT_NAME`。要讓新舊環境共存，請分開設定專案名與連接埠。
-
-```bash
-make up MODE=local              # build 兩個 application，再啟動整套
-make up MODE=local DEVICE=cpu   # CPU 模式
-make up MODE=dev DEVICE=cpu     # 另掛載 scraper src/config 與 STT app，開 reload
-```
-
-local / dev image 使用本地 tag，Watchtower label 關閉。後續的 `logs`、`ps`、`down` 等指令請帶相同的 `MODE` / `DEVICE`。`make build` 可單獨 build 本地 application image。Makefile 以自身所在目錄解析路徑，支援 `make -C /path/to/ai-finance-platform ...`。
-
----
-
-## Compose 自動部署 (watchtower)
-
-此機制只適用 Compose；K3s 不會由 watchtower 更新。K3s 更新請修改 overlay 的固定 image tag，再執行 `make k8s-diff`／`make k8s-deploy`。
-
-scraper 與 stt 兩個 service 貼了 `com.centurylinklabs.watchtower.enable=true` label。流程:
-
-1. Platform CI 將有變更的服務映像發布至 GHCR 的 `:latest`
-2. watchtower 每 30 秒問 GHCR 一次有沒有新 digest
-3. 有 → `docker pull` → 重啟對應 container → 清舊 image
-
-DB / Redis **沒貼 label**,不會被動;要 pin 版本就把 `.env` 的 image tag 從 `:latest` 改成 `:sha-xxxxxxx`,watchtower 不會升 (因為 tag 不變)。
-
----
+Scraper 使用 <http://127.0.0.1:8080>，STT 使用 <http://127.0.0.1:8001>。
+無 GPU 的測試叢集可用 `make k8s-render K8S_OVERLAY=cpu` 預覽。
+以下雙節點手動部署流程適用於未交由 Flux 管理的叢集。
 
 ## K3s／Kustomize：實際執行流程
 
 以下部署的是兩台電腦組成的同一個叢集：A 跑 PostgreSQL／scraper，B 跑 GPU STT。
 **應用部署只在一台管理電腦執行一次，不需要兩台各跑一次 Makefile。**
 管理電腦可以是 A，也可以是加入相同 Tailscale tailnet 的筆電。
-`make up` 啟動的是 Docker Compose；K3s 請使用 `make k8s-deploy`。
 
 ### 1. 先確認 K3s 是否已建立
 
@@ -194,7 +116,7 @@ kubectl get node finance-gpu -o jsonpath='{.status.allocatable.nvidia\.com/gpu}{
 `stt-uploads` PVC（10 GiB），保留既有磁碟與資料。使用 `WaitForFirstConsumer` 時，
 PVC 可暫時顯示 `Pending`，等 STT Pod 排程後才綁定並掛載至 `/data/uploads`。
 
-K3s 使用 Kubernetes Secrets，**不會讀取 Compose 的 `.env`**。
+K3s 使用 Kubernetes Secrets，**不會讀取 本機的 `.env`**。
 
 ```bash
 make k8s-init
@@ -214,7 +136,7 @@ kubectl apply -f k8s/secrets.yaml
 
 ### 4. 讓叢集能拉 GHCR images
 
-本機的 `make login`／`docker login` 不會自動讓 K3s 登入。
+本機的 `docker login` 不會自動讓 K3s 登入。
 使用具有讀取對應 packages 權限的 PAT，在管理電腦建立專用 pull Secret：
 
 ```bash
@@ -235,8 +157,7 @@ rm -rf "$registry_config"
 
 從 [GitHub Packages](https://github.com/pei9564?tab=packages) 查兩個 app 已發布的版本，
 兩個 overlay 都已固定映像版本，請以 [homelab](k8s/overlays/homelab/kustomization.yaml) 和 [cpu](k8s/overlays/cpu/kustomization.yaml) 設定為準。
-這是本地修正版的目標版本；查詢 GHCR 尚未取得這兩個 manifests。先發布它們，
-需要升級時可編輯以下檔案的 `images[].newTag`，指定其他已發布且包含所需修正的 `sha-...` tag：
+更新版本時修改對應的 `images[].digest`。
 
 ```bash
 nano k8s/overlays/homelab/kustomization.yaml
@@ -246,7 +167,7 @@ make k8s-doctor                   # read-only preflight
 make k8s-diff
 ```
 
-兩個服務的 tag 可以不同。請先確認 GHCR 已發布目標版本，再更新對應的 overlay。
+兩個服務的 digest 可以不同。請先確認 GHCR 已發布目標版本，再更新對應的 overlay。
 `kubectl diff` 有差異時回傳 1，Make 可能顯示 `Error 1`，請確認輸出內容；
 若是連線、權限或資源驗證錯誤，先修正再部署。
 
@@ -284,7 +205,7 @@ kubectl -n finance port-forward service/stt-ai-worker 8001:8000
 
 Makefile 會優先使用 `KUBE_CONFIG=/path`、已 export 的 `KUBECONFIG`，
 否則使用存在的 `$HOME/.kube/finance-k3s.yaml`，最後才用 kubectl 預設。
-因此個人副本建立後，可直接 `make k8s-deploy`；原生 kubectl 指令仍需設定 `KUBECONFIG`。
+個人副本建立後，可用 `make k8s-status` 檢查服務；原生 kubectl 指令仍需設定 `KUBECONFIG`。
 部署前會顯示目標，也可用 `make k8s-target` 先查看。
 指定 context 可帶 `KUBE_CONTEXT=<context>`。
 
@@ -315,7 +236,7 @@ ADR（編排器選型、本地推論 runtime、環境隔離）、逐日工程決
 [`notes`](https://github.com/pei9564/ai-finance-platform/tree/notes) 分支，沒有在持續經營，
 所以不放在 `main`。想看架構取捨的來龍去脈再切過去。
 
-`main` 的 `docs/` 只保留操作文件：K3s/Tailscale 安裝、Compose → K3s 遷移、備份與還原。
+`main` 的 `docs/` 只保留操作文件：K3s/Tailscale 安裝、舊資料 遷移、備份與還原。
 
 ## 健康檢查與任務恢復
 
@@ -323,11 +244,13 @@ ADR（編排器選型、本地推論 runtime、環境隔離）、逐日工程決
 
 STT 仍限定單一 replica、單一 uvicorn process；PG 任務恢復不是多 worker 分散式佇列。重啟後 queued / running 任務從頭重新執行，並非從音訊中斷點繼續。舊版沒有來源描述的任務會標為 error，需重新提交。
 
-上傳檔案掛載 `/data/uploads`（Compose named volume、K3s `stt-uploads` PVC）。失敗及取消任務保留音檔供手動重試；成功或刪除任務後清理。K3s local-path PVC 依賴原節點磁碟，不能保證節點故障後跨節點恢復。
+上傳檔案掛載 `/data/uploads`（K3s `stt-uploads` PVC）。失敗及取消任務保留音檔供手動重試；成功或刪除任務後清理。K3s local-path PVC 依賴原節點磁碟，不能保證節點故障後跨節點恢復。
 
 失敗任務可從 STT UI 按「重試」，或呼叫 `POST /job/{job_id}/retry`。已完成或執行中的任務不能重試。
 
 ## 瀏覽器端到端測試
+
+Playwright 測試會用 Docker Engine 啟動隔離的 PostgreSQL，並模擬模型與下載。正式服務只在 K3s 執行。
 
 [Playwright E2E](e2e/README.md) 會啟動隔離 PostgreSQL、scraper 與 STT，驗證上傳、任務重試、取消、重啟恢復，以及影音轉錄到摘要與收藏的完整 UI 流程。測試無需 GPU 或外部服務 credential，失敗時保留 trace、截圖與影片；GitHub Actions workflow 為 `.github/workflows/e2e.yml`。
 
@@ -368,7 +291,6 @@ STT 預設上傳／下載 512 MiB、音訊最長 7200 秒、queued＋running 共
 
 `MAX_JOB_SECONDS`（7200）逾時後將工作標為失敗、健康檢查回 503，由 K3s liveness 重啟服務。
 GPU thread 不能安全硬中止；尚未回收 GPU 前不會啟動下一個任務，逾時工作不自動恢復，需手動重試。
-Compose 沒有 Kubernetes liveness 控制器，逾時後請自行 restart STT。
 LLM HTTP timeout 用 `LLM_TIMEOUT_SECONDS`（120），空白／格式錯誤回覆視為失敗。
 scraper STT 輪詢由 `STT_TIMEOUT_SECONDS` 控制；infra 預設 7200 秒，
 超時只停止等候，不會取消遠端工作，可到 STT UI 查看它。
@@ -408,12 +330,12 @@ STT 任務列表可下載 JSON、Markdown、SRT；scraper 事件卡可下載 JSO
 
 ### AI 整理與兩個工作台的入口
 
-STT 的摘要／會議紀錄／待辦事項沿用 `VLLM_BASE_URL`、`VLLM_MODEL`、`VLLM_API_KEY`；Compose 已將這些設定傳入 STT，Kustomize 的 `stt-config` 也提供相同設定並引用 `app-secrets` 的 API key。修改 LLM 供應者時，請同步調整兩個服務的 ConfigMap。
+STT 的摘要／會議紀錄／待辦事項沿用 `VLLM_BASE_URL`、`VLLM_MODEL`、`VLLM_API_KEY`；Kustomize 的 `stt-config` 也提供相同設定並引用 `app-secrets` 的 API key。修改 LLM 供應者時，請同步調整兩個服務的 ConfigMap。
 
-瀏覽器入口可在 `.env` 設定 `STT_PUBLIC_URL`、`SCRAPER_PUBLIC_URL`。留空時連到目前主機名稱搭配服務 port，因此以 Tailscale IP 開頁也會沿用該主機。Compose 會自動把 `SCRAPER_PORT` 傳給 STT 的返回連結；Kubernetes 使用不同 Ingress 網域／路徑時，請在對應 ConfigMap 設定完整 public URL。public URL 不含 API key，也不要填入叢集內部 DNS。
+瀏覽器入口可在 ConfigMap 設定 `STT_PUBLIC_URL`、`SCRAPER_PUBLIC_URL`。留空時連到目前主機名稱搭配服務 port，因此以 Tailscale IP 開頁也會沿用該主機。Kubernetes 使用不同 Ingress 網域／路徑時，請在對應 ConfigMap 設定完整 public URL。public URL 不含 API key，也不要填入叢集內部 DNS。
 
 ### 備份與日常閱讀改善
 
-`make backup` 備份 Docker 的 DB、保留音檔與必要設定；`make restore-drill BACKUP_SOURCE=...` 真正還原到隔離容器並比對資料。詳見 [備份與還原](docs/backup-and-restore.md)。K3s 可沿用 `make k8s-backup`／`make k8s-restore`，新版也會保存引用的設定與 Secrets。
+詳見 [K3s 備份與還原](docs/backup-and-restore.md)。
 
 Voice Notes 已支援原文引用定位、修正版／AI 版本保留與全部歷史搜尋；Finance Brief 支援已讀、稍後閱讀、隱藏與閱讀位置恢復。資料庫中的版本、收藏、標籤及閱讀狀態會隨 PostgreSQL dump 一起備份；瀏覽器 localStorage 的畫面位置不包含在伺服器備份。

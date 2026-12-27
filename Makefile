@@ -1,9 +1,5 @@
 .DEFAULT_GOAL := help
 ROOT := $(shell cd "$$(dirname "$(MAKEFILE_LIST)")" && pwd -P)
-ENV_FILE ?= $(ROOT)/.env
-MODE ?= registry
-DEVICE ?= cuda
-GHCR_USER ?= pei9564
 KUBECTL ?= kubectl
 # Honor exported KUBECONFIG; otherwise prefer the user's readable K3s copy.
 KUBE_CONFIG ?= $(if $(KUBECONFIG),$(KUBECONFIG),$(wildcard $(HOME)/.kube/finance-k3s.yaml))
@@ -19,49 +15,9 @@ BACKUP_SOURCE ?=
 RESTORE_REPLACE ?= 0
 CLUSTER_ARGS := --kubectl "$(KUBECTL)" --kubeconfig "$(KUBE_CONFIG)" --context "$(KUBE_CONTEXT)" --namespace "$(K8S_NAMESPACE)"
 KUBE := $(if $(KUBE_CONFIG),KUBECONFIG="$(KUBE_CONFIG)") $(KUBECTL) $(if $(KUBE_CONTEXT),--context "$(KUBE_CONTEXT)")
-SERVICES := postgres redis finance-scraper-service stt-ai-worker
-APPS := finance-scraper-service stt-ai-worker
-
-ifeq ($(filter $(MODE),registry local dev),)
-$(error MODE must be registry, local or dev)
-endif
-ifeq ($(filter $(DEVICE),cuda cpu),)
-$(error DEVICE must be cuda or cpu)
-endif
-
-BASE := docker compose --project-directory "$(ROOT)" --env-file "$(ENV_FILE)" -f "$(ROOT)/docker-compose.yml"
-FILES :=
-ifneq ($(MODE),registry)
-FILES += -f "$(ROOT)/docker-compose.local.yml"
-endif
-ifeq ($(MODE),dev)
-FILES += -f "$(ROOT)/docker-compose.dev.yml"
-endif
-ifeq ($(DEVICE),cpu)
-FILES += -f "$(ROOT)/docker-compose.cpu.yml"
-endif
-COMPOSE := STT_DEVICE=$(DEVICE) $(BASE) $(FILES)
-LOCAL := STT_DEVICE=$(DEVICE) $(BASE) -f "$(ROOT)/docker-compose.local.yml"
-
-.PHONY: help init require-env config login images pull build up update down stop restart logs ps auto-update e2e e2e-setup
+.PHONY: help e2e e2e-setup
 help:
 	@printf '%s\n' \
-	  'make backup / restore      Back up or restore Compose DB, uploads and settings' \
-	  'make restore-drill         Verify BACKUP_SOURCE in an isolated PostgreSQL container' \
-	  'make init                  Create .env without overwriting an existing file' \
-	  'make login                 Log in to ghcr.io (GHCR_USER=pei9564)' \
-	  'make up                    Pull published images and start all four core services' \
-	  'make up MODE=local         Build services and start the current local code' \
-	  'make up MODE=dev           Build local code and mount source/config for reload' \
-	  'make up DEVICE=cpu         Run STT on CPU without requesting NVIDIA devices' \
-	  'make update                Pull published images and recreate changed services' \
-	  'make build                 Build local application images' \
-	  'make pull / images         Pull registry images / show the selected image names' \
-	  'make ps / logs             Show status / follow logs (MODE and DEVICE supported)' \
-	  'make down                  Stop and remove containers; keep database/upload volumes' \
-	  'make stop / restart        Stop / restart the core services' \
-	  'make auto-update           Start optional Watchtower for registry images' \
-	  'make config                Validate the selected Compose configuration' \
 	  'make e2e-setup / e2e       Install / run Playwright tests' \
 	  'make k8s-init              Create missing finance namespace and STT uploads PVC' \
 	  'make k8s-render            Render homelab manifests (K8S_OVERLAY=cpu supported)' \
@@ -77,69 +33,12 @@ help:
 	  'make k8s-backup            Pause apps, back up DB/uploads, then resume' \
 	  'make k8s-restore           Restore BACKUP_SOURCE (RESTORE_REPLACE=1 to replace)'
 
-init:
-	@if [ -f "$(ENV_FILE)" ]; then \
-	  printf '%s\n' '.env already exists; left unchanged.'; \
-	else \
-	  cp "$(ROOT)/.env.example" "$(ENV_FILE)"; \
-	  printf '%s\n' 'Created .env. Fill in database password, GitHub token and LLM settings.'; \
-	fi
-
-require-env:
-	@test -f "$(ENV_FILE)" || { printf '%s\n' 'Missing .env: run make init and fill in your settings.' >&2; exit 1; }
-
-config: require-env
-	@$(COMPOSE) config --quiet
-
-login:
-	docker login ghcr.io --username "$(GHCR_USER)"
-
-images: require-env
-	@$(COMPOSE) config --images
-
-pull: require-env
-	@STT_DEVICE=$(DEVICE) $(BASE) pull $(SERVICES)
-
-build: require-env
-	@$(LOCAL) build $(APPS)
-
-up: config
-ifeq ($(MODE),registry)
-	@$(COMPOSE) up -d --pull always $(SERVICES)
-else
-	@$(COMPOSE) up -d --build $(SERVICES)
-endif
-	@$(COMPOSE) ps
-	@printf '%s\n' 'Scraper: http://localhost:8080 (unless SCRAPER_PORT is changed)' 'STT: http://localhost:8001'
-
-update: up
-
-down: require-env
-	@$(COMPOSE) down
-
-stop: require-env
-	@$(COMPOSE) stop $(SERVICES)
-
-restart: require-env
-	@$(COMPOSE) restart $(SERVICES)
-
-logs: require-env
-	@$(COMPOSE) logs -f --tail=100 $(SERVICES)
-
-ps: require-env
-	@$(COMPOSE) ps
-
-auto-update: config
-	@test "$(MODE)" = registry || { printf '%s\n' 'Watchtower is only supported with MODE=registry.' >&2; exit 1; }
-	@$(COMPOSE) up -d watchtower
-
 e2e-setup:
 	@cd "$(ROOT)/e2e" && npm ci && uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python -r requirements.lock && npx playwright install --with-deps chromium
 
 e2e:
 	@cd "$(ROOT)/e2e" && npm test
 
-# These targets do not use Compose .env. App secrets are provisioned separately.
 .PHONY: k8s-render k8s-check k8s-target k8s-diff k8s-deploy k8s-status k8s-logs k8s-forward
 k8s-render:
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(K8S_DIR)"
@@ -170,6 +69,11 @@ k8s-diff: k8s-target
 	@$(KUBE) diff -k "$(K8S_DIR)"
 
 k8s-deploy: k8s-target
+	@set -eu; resources=$$($(KUBE) api-resources --api-group=kustomize.toolkit.fluxcd.io -o name); \
+	if printf '%s\n' "$$resources" | grep -qx 'kustomizations.kustomize.toolkit.fluxcd.io'; then \
+	  owner=$$($(KUBE) -n flux-system get kustomizations.kustomize.toolkit.fluxcd.io finance-homelab --ignore-not-found -o name); \
+	  if [ -n "$$owner" ]; then echo 'finance-homelab is managed by Flux. Use GitOps.' >&2; exit 1; fi; \
+	fi
 	@$(KUBE) apply -k "$(K8S_DIR)"
 
 k8s-status:
@@ -203,14 +107,3 @@ k8s-restore:
 	@test -n "$(BACKUP_SOURCE)" || { printf '%s\n' 'Set BACKUP_SOURCE=/path/to/completed-backup.' >&2; exit 1; }
 	@test "$(RESTORE_REPLACE)" = 0 -o "$(RESTORE_REPLACE)" = 1 || { printf '%s\n' 'RESTORE_REPLACE must be 0 or 1.' >&2; exit 1; }
 	@$(PYTHON) "$(ROOT)/scripts/k8s_backup.py" $(CLUSTER_ARGS) --overlay "$(K8S_OVERLAY)" restore --directory "$(BACKUP_SOURCE)" $(if $(filter 1,$(RESTORE_REPLACE)),--replace-existing)
-
-.PHONY: backup restore backup-verify restore-drill
-backup: require-env
-	@$(PYTHON) "$(ROOT)/scripts/compose_backup.py" backup --env-file "$(ENV_FILE)" --directory "$(BACKUP_DIR)"
-restore: require-env
-	@test -n "$(BACKUP_SOURCE)" || { echo 'Set BACKUP_SOURCE to a completed bundle.' >&2; exit 1; }
-	@$(PYTHON) "$(ROOT)/scripts/compose_backup.py" restore --env-file "$(ENV_FILE)" --directory "$(BACKUP_SOURCE)" $(if $(filter 1,$(RESTORE_REPLACE)),--replace-existing)
-backup-verify:
-	@$(PYTHON) "$(ROOT)/scripts/compose_backup.py" verify --directory "$(BACKUP_SOURCE)"
-restore-drill:
-	@$(PYTHON) "$(ROOT)/scripts/compose_backup.py" drill --directory "$(BACKUP_SOURCE)"

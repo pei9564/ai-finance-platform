@@ -22,6 +22,5 @@ tests/
 *.log
 coverage.xml
 .coverage
-docker-compose.yml
 PLAN.md
 uv.lock
