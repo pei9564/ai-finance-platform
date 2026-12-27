@@ -19,6 +19,8 @@ KUBE := $(if $(KUBE_CONFIG),KUBECONFIG="$(KUBE_CONFIG)") $(KUBECTL) $(if $(KUBE_
 help:
 	@printf '%s\n' \
 	  'make e2e-setup / e2e       Install / run Playwright tests' \
+	  'make k8s-verify            Read-only Flux, deployment and HTTP checks' \
+	  'make k8s-smoke-stt         Submit and clean up one real GPU job via Chromium' \
 	  'make k8s-init              Create missing finance namespace and STT uploads PVC' \
 	  'make k8s-render            Render homelab manifests (K8S_OVERLAY=cpu supported)' \
 	  'make k8s-check             Check both Kustomize overlays without a cluster' \
@@ -107,3 +109,10 @@ k8s-restore:
 	@test -n "$(BACKUP_SOURCE)" || { printf '%s\n' 'Set BACKUP_SOURCE=/path/to/completed-backup.' >&2; exit 1; }
 	@test "$(RESTORE_REPLACE)" = 0 -o "$(RESTORE_REPLACE)" = 1 || { printf '%s\n' 'RESTORE_REPLACE must be 0 or 1.' >&2; exit 1; }
 	@$(PYTHON) "$(ROOT)/scripts/k8s_backup.py" $(CLUSTER_ARGS) --overlay "$(K8S_OVERLAY)" restore --directory "$(BACKUP_SOURCE)" $(if $(filter 1,$(RESTORE_REPLACE)),--replace-existing)
+
+.PHONY: k8s-verify k8s-smoke-stt
+k8s-verify: k8s-target
+	$(PYTHON) "$(ROOT)/scripts/verify_deployment.py" $(CLUSTER_ARGS)
+
+k8s-smoke-stt: k8s-target
+	$(PYTHON) "$(ROOT)/scripts/smoke_test_stt.py" $(CLUSTER_ARGS) --submit
