@@ -85,7 +85,7 @@
                 }
               }
             ],
-            "image": "ghcr.io/pei9564/ai-finance-platform/stt-worker@sha256:423a5db49300538d8a1f711ca6650820a828f59a7b85b1fc3ef0965271ab50b5",
+            "image": "ghcr.io/pei9564/ai-finance-platform/stt-worker@sha256:04ecf25893e35c9ae1ef15906fad025df1df8ce747827464f805610f88922881",
             "livenessProbe": {
               "httpGet": {
                 "path": "/healthz",
