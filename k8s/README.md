@@ -25,13 +25,17 @@ make k8s-target KUBE_CONFIG="$HOME/.kube/finance-k3s.yaml"
 make k8s-deploy KUBE_CONFIG="$HOME/.kube/finance-k3s.yaml" KUBE_CONTEXT=<context>
 ```
 
+首次部署或啟用 Flux 前執行 `make k8s-init`。它只建立缺少的 `finance` Namespace 和
+`stt-uploads` PVC（10 GiB），保留既有磁碟與資料。使用 `WaitForFirstConsumer` 時，
+PVC 可暫時顯示 `Pending`，等 STT Pod 排程後才綁定並掛載至 `/data/uploads`。
+
 原生 kubectl 指令仍需 export KUBECONFIG 或使用自己的 `--kubeconfig`。
 
 ```bash
 kubectl config current-context
 kubectl label node <A-node-name> finance.node/role=data --overwrite
 kubectl label node <B-node-name> finance.node/role=gpu --overwrite
-kubectl apply -f k8s/base/namespace.yaml
+make k8s-init
 cp k8s/secrets.yaml.example k8s/secrets.yaml
 # 編輯 secrets.yaml，填入自己的 DB、GitHub、LLM credentials
 kubectl apply -f k8s/secrets.yaml

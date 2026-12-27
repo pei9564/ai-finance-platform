@@ -63,6 +63,7 @@ help:
 	  'make auto-update           Start optional Watchtower for registry images' \
 	  'make config                Validate the selected Compose configuration' \
 	  'make e2e-setup / e2e       Install / run Playwright tests' \
+	  'make k8s-init              Create missing finance namespace and STT uploads PVC' \
 	  'make k8s-render            Render homelab manifests (K8S_OVERLAY=cpu supported)' \
 	  'make k8s-check             Check both Kustomize overlays without a cluster' \
 	  'make k8s-diff / k8s-deploy Preview / apply to the selected Kubernetes context' \
@@ -154,6 +155,16 @@ k8s-check:
 k8s-target:
 	@$(KUBE) config view --minify -o 'jsonpath=Context: {.contexts[0].name}{"\n"}API server: {.clusters[0].cluster.server}{"\n"}'
 	@printf '%s\n' 'Overlay: $(K8S_OVERLAY) / Namespace: $(K8S_NAMESPACE)'
+
+.PHONY: k8s-init
+k8s-init: k8s-target
+	@set -eu; for file in namespace stt-uploads; do \
+	  manifest="$(ROOT)/k8s/base/$$file.yaml"; \
+	  existing=$$($(KUBE) get -f "$$manifest" --ignore-not-found -o name); \
+	  if [ -z "$$existing" ]; then $(KUBE) create -f "$$manifest"; \
+	  else echo "Keeping $$existing"; fi; \
+	done
+	@$(KUBE) -n finance get pvc stt-uploads
 
 k8s-diff: k8s-target
 	@$(KUBE) diff -k "$(K8S_DIR)"

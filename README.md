@@ -190,10 +190,14 @@ kubectl get node finance-gpu -o jsonpath='{.status.allocatable.nvidia\.com/gpu}{
 
 ### 3. 建立應用 Secrets
 
+首次部署或啟用 Flux 前執行 `make k8s-init`。它只建立缺少的 `finance` Namespace 和
+`stt-uploads` PVC（10 GiB），保留既有磁碟與資料。使用 `WaitForFirstConsumer` 時，
+PVC 可暫時顯示 `Pending`，等 STT Pod 排程後才綁定並掛載至 `/data/uploads`。
+
 K3s 使用 Kubernetes Secrets，**不會讀取 Compose 的 `.env`**。
 
 ```bash
-kubectl apply -f k8s/base/namespace.yaml
+make k8s-init
 test -f k8s/secrets.yaml || cp k8s/secrets.yaml.example k8s/secrets.yaml
 nano k8s/secrets.yaml
 ```

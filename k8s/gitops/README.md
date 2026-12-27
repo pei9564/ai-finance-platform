@@ -18,8 +18,10 @@ For the single-host target CI removes the overlay's conflicting data/gpu
 role selectors. STT still requires the NVIDIA runtime and one GPU.
 Review scheduling before adding another node.
 
-Provision the finance namespace, Services, database, app-secrets,
-ghcr-cred and stt-uploads PVC separately. Check that the PVC can bind on
+Run `make k8s-init` before first sync to create the finance namespace and
+stt-uploads PVC if missing. A local-path claim can remain Pending until
+the STT pod is scheduled. Provision Services, database, app-secrets and
+ghcr-cred separately. Check that the PVC can bind on
 the GPU host. Review the rendered ConfigMaps before migration. Keep
 credentials in Secrets. Do not apply the full overlay over active Flux
 resources. A successful server dry run alone cannot verify runtime health.
