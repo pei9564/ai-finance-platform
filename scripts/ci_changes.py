@@ -11,7 +11,8 @@ SERVICES = {
 
 def plan(paths, full=False):
     shared = full or any(p.startswith(("shared/", ".github/workflows/build-image.yml",
-                                       ".github/workflows/ci.yml", "scripts/ci_changes.py"))
+                                       ".github/workflows/ci.yml", "scripts/ci_changes.py",
+                                       "scripts/promote_homelab.py"))
                          for p in paths)
     images = [
         {"service": service, "image": image}
