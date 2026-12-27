@@ -32,20 +32,14 @@ collect    → filter（時間窗、去重、分數門檻）
 
 ## 執行
 
-```bash
-cp .env.example .env        # 填入 PG_DSN / GITHUB_TOKEN / VLLM_*
-docker compose up -d --build
-```
-
-開 <http://localhost:8080> 操作，API 文件在 <http://localhost:8080/docs>。
-
-K3s 部署請參考 [平台根目錄](../../README.md)；本目錄的 `docker-compose.yml` 供本地開發使用。
+依[平台部署流程](../../README.md)在 K3s 部署後，從專案根目錄執行 `make k8s-forward`。
+開啟 <http://localhost:8080>，API 文件在 <http://localhost:8080/docs>。
 
 ## 設定
 
 主要設定在 `config/repos.yaml`：追蹤的 repo、RSS 來源、arXiv 分類、各來源的摘要 prompt 與長度上限、輸出開關。改完不用 rebuild。
 
-環境變數（`.env`）：
+環境變數（Deployment、ConfigMap 和 Secret）：
 
 | 變數 | 用途 |
 |---|---|

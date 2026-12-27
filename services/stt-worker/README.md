@@ -6,14 +6,10 @@
 
 ## 執行
 
-本服務已正式遷移至 K3s 叢集作為主要運行環境（部署細節請參考 [平台根目錄](../../README.md)）。若需在本地單獨使用 Docker Compose 開發測試：
-
-```bash
-docker compose up -d --build
-```
-
-開 <http://localhost:8000> 操作，API 文件在 <http://localhost:8000/docs>。
-設定改 `.env` (模型 / 裝置 / 批次大小 / 語言 / `DB_URL`)；改完重啟即可。
+依[平台部署流程](../../README.md)在 K3s 部署後，執行
+`kubectl -n finance port-forward service/stt-ai-worker 8001:8000`。
+開啟 <http://localhost:8001>，API 文件在 <http://localhost:8001/docs>。
+設定由 stt-config、Deployment 和 app-secrets 提供。
 逐字稿與 job 狀態都存進 Postgres (`transcripts` / `jobs` 兩張表)；服務啟動時自動套用 `app/infrastructure/schema.sql`。
 
 ## 架構
@@ -92,7 +88,6 @@ STT 預設上傳／下載 512 MiB、音訊最長 7200 秒、queued＋running 共
 
 `MAX_JOB_SECONDS`（7200）逾時後將工作標為失敗、健康檢查回 503，由 K3s liveness 重啟服務。
 GPU thread 不能安全硬中止；尚未回收 GPU 前不會啟動下一個任務，逾時工作不自動恢復，需手動重試。
-Compose 沒有 Kubernetes liveness 控制器，逾時後請自行 restart STT。
 LLM HTTP timeout 用 `LLM_TIMEOUT_SECONDS`（120），空白／格式錯誤回覆視為失敗。
 scraper STT 輪詢由 `STT_TIMEOUT_SECONDS` 控制；infra 預設 7200 秒，
 超時只停止等候，不會取消遠端工作，可到 STT UI 查看它。
@@ -134,7 +129,7 @@ K3s Service 已加 scrape annotations；要保存歷史圖表仍需自行接 Pro
 
 ### Voice Notes 轉錄工作台
 
-開啟 STT 服務首頁（使用 ai-finance-platform Docker Compose 時為 `http://localhost:8001`；單獨啟動預設為 `http://localhost:8000`）：
+開啟 STT 服務首頁 <http://localhost:8001>。
 
 - **貼上連結**：輸入 YouTube、Podcast 單集或直接音訊網址，選擇語言後開始轉錄。
 - **上傳檔案**：點選或拖入一個音訊／影片檔，畫面會顯示檔名、大小及服務設定的限制。上傳完成前請保持頁面開啟。

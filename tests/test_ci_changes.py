@@ -17,5 +17,5 @@ class ChangeRoutingTests(unittest.TestCase):
 
     def test_non_image_changes(self):
         self.assertEqual(plan(["README.md", "services/scraper/README.md",
-                               "k8s/base/stt.yaml", "docker-compose.yml"]), ([], False))
+                               "k8s/base/stt.yaml", "Makefile"]), ([], False))
         self.assertEqual(plan(["e2e/serve.py"]), ([], True))
