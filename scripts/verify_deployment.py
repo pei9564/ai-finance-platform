@@ -33,13 +33,18 @@ def git(*args):
 
 def ready(obj):
     return any(c["type"] == "Ready" and c["status"] == "True"
-               for c in obj["status"]["conditions"])
+               for c in obj.get("status", {}).get("conditions", []))
 
 
 def flux_revision(k):
     def read(resource, name):
         obj = json.loads(k.run("-n", "flux-system", "get", resource, name, "-o", "json"))
-        require(ready(obj) and not obj["spec"].get("suspend"), name + " not Ready")
+        label = resource.split(".")[0] + "/" + name
+        require(not obj["spec"].get("suspend"), label + " suspended")
+        conditions = obj.get("status", {}).get("conditions", [])
+        condition = next((c for c in conditions if c["type"] == "Ready"), {})
+        reason = condition.get("reason", "Pending")
+        require(ready(obj), f"{label} not Ready ({reason}). Inspect make flux-status.")
         return obj
 
     name = "finance-homelab"

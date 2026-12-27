@@ -10,6 +10,7 @@ K8S_NAMESPACE := finance
 GPU_ADDON_DIR := $(ROOT)/k8s/addons/nvidia-device-plugin
 K8S_APP ?= finance-scraper-service
 PYTHON ?= python3
+TEST_GUARD := $(PYTHON) "$(ROOT)/scripts/test_capacity.py"
 BACKUP_DIR ?= $(ROOT)/backups/$(shell date -u +%Y%m%dT%H%M%SZ)
 BACKUP_SOURCE ?=
 RESTORE_REPLACE ?= 0
@@ -44,7 +45,7 @@ e2e-setup:
 	@cd "$(ROOT)/e2e" && npm ci && uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python -r requirements.lock && npx playwright install --with-deps chromium
 
 e2e:
-	@cd "$(ROOT)/e2e" && npm test
+	@cd "$(ROOT)/e2e" && $(TEST_GUARD) npm test
 
 .PHONY: k8s-render k8s-check k8s-target k8s-diff k8s-deploy k8s-status k8s-logs k8s-forward
 k8s-render:
@@ -134,7 +135,7 @@ k8s-verify: k8s-target
 	$(PYTHON) "$(ROOT)/scripts/verify_deployment.py" $(CLUSTER_ARGS)
 
 k8s-smoke-stt: k8s-target
-	$(PYTHON) "$(ROOT)/scripts/smoke_test_stt.py" $(CLUSTER_ARGS) --submit
+	$(TEST_GUARD) $(PYTHON) "$(ROOT)/scripts/smoke_test_stt.py" $(CLUSTER_ARGS) --submit
 
 ROLE ?= server
 PHASE ?= post

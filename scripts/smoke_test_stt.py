@@ -17,6 +17,7 @@ def gpu_pids(uid):
     output = subprocess.check_output(["nvidia-smi", "--query-compute-apps=pid",
                                       "--format=csv,noheader,nounits"], timeout=10, text=True)
     result = set()
+    other = set()
     for pid in output.split():
         if pid.isdecimal():
             try:
@@ -25,7 +26,10 @@ def gpu_pids(uid):
                 continue
             if uid in group:
                 result.add(pid)
+            else:
+                other.add(pid)
     require(result, "run on the GPU node: no CUDA process for the worker pod")
+    require(not other, "another CUDA workload is running")
     return result
 
 
