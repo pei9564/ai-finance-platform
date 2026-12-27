@@ -6,12 +6,22 @@
     "namespace": "finance"
   },
   "spec": {
+    "selector": {
+      "matchLabels": {
+        "app": "scraper"
+      }
+    },
     "template": {
+      "metadata": {
+        "labels": {
+          "app": "scraper"
+        }
+      },
       "spec": {
         "containers": [
           {
             "name": "scraper",
-            "image": "ghcr.io/pei9564/ai-finance-platform/scraper@sha256:9f245ad624339aa0b0269c286e7782ed421498734339262d13445e92fd6545ed"
+            "image": "ghcr.io/pei9564/ai-finance-platform/scraper@sha256:3805960d3182f3f83895fe7383ab2a0f913e9698a250fb9e5a2e275ef8993ddb"
           }
         ]
       }

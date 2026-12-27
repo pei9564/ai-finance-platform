@@ -6,12 +6,22 @@
     "namespace": "finance"
   },
   "spec": {
+    "selector": {
+      "matchLabels": {
+        "app": "stt"
+      }
+    },
     "template": {
+      "metadata": {
+        "labels": {
+          "app": "stt"
+        }
+      },
       "spec": {
         "containers": [
           {
             "name": "stt",
-            "image": "ghcr.io/pei9564/ai-finance-platform/stt-worker@sha256:ca03927a20e4dccecd13ea0adb1502e48947c28e22481211b651cb634a00a2ed"
+            "image": "ghcr.io/pei9564/ai-finance-platform/stt-worker@sha256:9b0e82e671e31d228ed7ca45d59cdebe1bb6920c8facb8784f05f166078e0ac6"
           }
         ]
       }
