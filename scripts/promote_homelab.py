@@ -22,11 +22,16 @@ def deployments(state):
     resources = []
     for service, release in sorted(state.items()):
         deployment, container = TARGETS[service]
+        labels = {"app": container}
         spec = {
-            "template": {"spec": {"containers": [{
-                "name": container,
-                "image": f"ghcr.io/pei9564/ai-finance-platform/{service}@{release['digest']}",
-            }]}},
+            "selector": {"matchLabels": labels},
+            "template": {
+                "metadata": {"labels": labels},
+                "spec": {"containers": [{
+                    "name": container,
+                    "image": f"ghcr.io/pei9564/ai-finance-platform/{service}@{release['digest']}",
+                }]},
+            },
         }
         if service == "stt-worker":
             spec["strategy"] = {"type": "Recreate", "rollingUpdate": None}

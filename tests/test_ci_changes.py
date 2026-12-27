@@ -11,7 +11,7 @@ class ChangeRoutingTests(unittest.TestCase):
 
     def test_cross_service_and_shared_changes(self):
         for paths in [["services/scraper/src/foo.py", "services/stt-worker/app/foo.py"],
-                      ["shared/types.py"], [".github/workflows/build-image.yml"]]:
+                      ["scripts/promote_homelab.py"], ["shared/types.py"], [".github/workflows/build-image.yml"]]:
             self.assertEqual(plan(paths), plan([], full=True))
         self.assertEqual(len(plan([], full=True)[0]), 2)
 
