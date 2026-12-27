@@ -91,7 +91,7 @@ jobs:
           viewer=system:serviceaccount:finance:dashboard-viewer
           kubectl get nodes --as="$viewer" -o name | grep node/
           kubectl -n finance get deployments --as="$viewer" -o name | grep infra-headlamp
-          for verb in 'get secrets' 'create pods' 'get pods/log'; do
+          for verb in 'get secrets' 'create pods' 'get pods --subresource=log'; do
             test "$(kubectl -n finance auth can-i $verb --as="$viewer" || true)" = no
           done
           make helm-status
