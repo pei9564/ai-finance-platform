@@ -185,3 +185,5 @@ STT 的摘要／會議紀錄／待辦事項沿用 `VLLM_BASE_URL`、`VLLM_MODEL`
 詳見 [K3s 備份與還原](docs/backup-and-restore.md)。
 
 Voice Notes 已支援原文引用定位、修正版／AI 版本保留與全部歷史搜尋；Finance Brief 支援已讀、稍後閱讀、隱藏與閱讀位置恢復。資料庫中的版本、收藏、標籤及閱讀狀態會隨 PostgreSQL dump 一起備份；瀏覽器 localStorage 的畫面位置不包含在伺服器備份。
+
+第三方基礎設施的安裝及 Dashboard 入口見 [Helm 操作手冊](k8s/helm/README.md)。
