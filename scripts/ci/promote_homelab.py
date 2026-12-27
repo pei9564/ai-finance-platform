@@ -32,7 +32,7 @@ def release_resources(state):
         deployment, container = TARGETS[service]
         obj = objects["Deployment", deployment]
         pod = obj["spec"]["template"]["spec"]
-        # The current GitOps target is a single GPU host. The multi-node
+        # Flux applies optional worker placement after rendering. The legacy
         # overlay assigns mutually exclusive roles to these two workloads.
         pod.get("nodeSelector", {}).pop("finance.node/role", None)
         if not pod.get("nodeSelector"):
