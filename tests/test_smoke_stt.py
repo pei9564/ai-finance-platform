@@ -54,3 +54,21 @@ class SmokeTests(unittest.TestCase):
         ]
         with self.assertRaisesRegex(CheckFailed, "revision mismatch"):
             flux_revision(k)
+
+    def test_capacity_and_foreign_gpu_work(self):
+        from test_capacity import check_memory
+        with self.assertRaisesRegex(SystemExit, "Insufficient"):
+            check_memory("MemAvailable: 2048000 kB", 4096)
+        check_memory("MemAvailable: 8388608 kB", 4096)
+        with patch.object(smoke.subprocess, 'check_output', return_value='101\n102'), patch.object(
+                smoke.Path, 'read_text', side_effect=['pod-uid', 'other']):
+            with self.assertRaisesRegex(CheckFailed, 'another CUDA'):
+                smoke.gpu_pids('pod-uid')
+
+    def test_flux_error_identifies_resource_without_message(self):
+        k = Mock()
+        k.run.return_value = json.dumps({"spec": {}, "status": {"conditions": [
+            {"type": "Ready", "status": "False", "reason": "GitOperationFailed", "message": "private"}]}})
+        with self.assertRaisesRegex(CheckFailed, 'gitrepositories/finance-homelab.*GitOperationFailed') as ctx:
+            flux_revision(k)
+        self.assertNotIn('private', str(ctx.exception))

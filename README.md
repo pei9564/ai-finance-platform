@@ -93,6 +93,7 @@ STT 仍限定單一 replica、單一 uvicorn process；PG 任務恢復不是多 
 ## 瀏覽器端到端測試
 
 Playwright 測試會用 Docker Engine 啟動隔離的 PostgreSQL，並模擬模型與下載。正式服務只在 K3s 執行。
+在 ASUS 優先使用 GitHub Actions 的 Browser E2E。Linux 上的 make e2e 和 make k8s-smoke-stt 共用同一帳戶的鎖，預設需 4096 MiB 可用 RAM，可用 FINANCE_TEST_MIN_MIB 調整。這是啟動前檢查，無法限制其他程式後續用量。GPU 驗收另會拒絕其他 CUDA 工作。
 
 [Playwright E2E](e2e/README.md) 會啟動隔離 PostgreSQL、scraper 與 STT，驗證上傳、任務重試、取消、重啟恢復，以及影音轉錄到摘要與收藏的完整 UI 流程。測試無需 GPU 或外部服務 credential，失敗時保留 trace、截圖與影片；GitHub Actions workflow 為 `.github/workflows/e2e.yml`。
 
