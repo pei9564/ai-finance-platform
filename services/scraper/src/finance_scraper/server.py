@@ -651,54 +651,45 @@ async def _run_translate_day(
     date: str, source: str | None, feed_name: str | None, category_id: str | None = None,
 ) -> None:
     from finance_scraper.processing.by_day import translate_day
-    progress: dict = {}
-    async with _run_lock:
-        _run_state["progress"] = progress
-    try:
-        llm, _cfg = await _load_llm()
-        result = await translate_day(
+
+    async def translate(llm, ai, progress):
+        return await translate_day(
             date, source, feed_name, llm, progress=progress,
-            delay_seconds=_cfg.ai.llm_call_delay_seconds,
-            category_id=category_id,
+            delay_seconds=ai.llm_call_delay_seconds, category_id=category_id,
         )
-        err = (
-            f"翻譯失敗:{result['failed']}/{result['total']}(查 server log)"
-            if result["failed"] > 0 and result["updated"] == 0
-            else None
-        )
-        async with _run_lock:
-            _run_state.update(running=False, error=err)
-    except Exception as e:
-        logger.exception("translate-day 失敗")
-        async with _run_lock:
-            _run_state.update(running=False, error=str(e))
+
+    await _run_day_operation(translate, "翻譯", "translate-day")
 
 
 async def _run_summarize_day(
     date: str, source: str | None, feed_name: str | None, category_id: str | None = None,
 ) -> None:
     from finance_scraper.processing.by_day import summarize_day
+
+    async def summarize(llm, ai, progress):
+        return await summarize_day(
+            date, source, feed_name, llm, ai, progress=progress,
+            delay_seconds=ai.llm_call_delay_seconds, category_id=category_id,
+        )
+
+    await _run_day_operation(summarize, "摘要", "summarize-day")
+
+
+async def _run_day_operation(operation, label: str, log_name: str) -> None:
     progress: dict = {}
     async with _run_lock:
         _run_state["progress"] = progress
     try:
         llm, cfg = await _load_llm()
-        result = await summarize_day(
-            date, source, feed_name, llm, cfg.ai, progress=progress,
-            delay_seconds=cfg.ai.llm_call_delay_seconds,
-            category_id=category_id,
-        )
-        err = (
-            f"摘要失敗:{result['failed']}/{result['total']}(查 server log)"
-            if result["failed"] > 0 and result["updated"] == 0
-            else None
-        )
-        async with _run_lock:
-            _run_state.update(running=False, error=err)
-    except Exception as e:
-        logger.exception("summarize-day 失敗")
-        async with _run_lock:
-            _run_state.update(running=False, error=str(e))
+        result = await operation(llm, cfg.ai, progress)
+        error = None
+        if result["failed"] > 0 and result["updated"] == 0:
+            error = f"{label}失敗:{result['failed']}/{result['total']}(查 server log)"
+    except Exception as exc:
+        logger.exception("%s 失敗", log_name)
+        error = str(exc)
+    async with _run_lock:
+        _run_state.update(running=False, error=error)
 
 
 async def _run_monthly_task() -> None:
