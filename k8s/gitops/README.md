@@ -70,8 +70,8 @@ PostgreSQL、STT 和外部 API 連線。原節點保留 GPU 和本機 PVC。
 
 [scraper-worker.yaml](scraper-worker.yaml) 是 finance-homelab Kustomization 的選配
 merge patch。它會取代 patches 清單，已有其他補丁時請停止操作。
-先確認任務閒置、備份有效，再於維護窗口套用。Recreate 會短暫停止 Scraper，
-避免兩份背景排程器同時運作。該補丁保存在叢集的 Flux 物件，會套用到後續版本；
+先確認任務閒置、備份有效，再於維護窗口套用。maxSurge=0、maxUnavailable=1 允許短暫中斷，
+舊 Pod 終止期間仍可能有短暫重疊。需要嚴格避免重疊時先透過 Flux 將 Scraper 縮至零，確認舊 Pod 退出後才切換。該補丁保存在叢集的 Flux 物件，會套用到後續版本；
 重建叢集時需重新啟用。單獨回滾映像會保留排程設定。
 
 ```sh

@@ -12,7 +12,7 @@ class PlacementTests(unittest.TestCase):
         actual = render_placement(objects, WORKER_PATCHES)
         expected = {obj["metadata"]["name"]: obj for obj in objects}
         spec = expected["finance-scraper-service"]["spec"]
-        spec["strategy"] = {"type": "Recreate", "rollingUpdate": None}
+        spec["strategy"] = {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}
         spec["template"]["spec"].update(
             nodeSelector={"finance.node/role": "worker"},
             tolerations=[{"key": "finance.node/dedicated", "operator": "Equal",

@@ -11,8 +11,10 @@ spec:
         - op: add
           path: /spec/strategy
           value:
-            type: Recreate
-            rollingUpdate: null
+            type: RollingUpdate
+            rollingUpdate:
+              maxSurge: 0
+              maxUnavailable: 1
         - op: add
           path: /spec/template/spec/nodeSelector
           value:
