@@ -22,6 +22,12 @@ class ChangeRoutingTests(unittest.TestCase):
         service = ["services/scraper/src/foo.py"]
         self.assertEqual(plan(paths + service), plan(service))
 
+    def test_readme_sweep_does_not_publish(self):
+        docs = ["README.md", "shared/README.md", "services/scraper/README.md",
+                "database/README.md", "e2e/README.md", "k8s/helm/README.md"]
+        self.assertEqual(plan(docs), ([], False))
+        self.assertEqual(plan(docs + ["shared/pyproject.toml"]), plan([], full=True))
+
     def test_database_only(self):
         self.assertEqual(plan(["database/migrations/env.py"]),
                          ([{"service": "database", "image": "ai-finance-platform/database"}], True))

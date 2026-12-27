@@ -15,8 +15,8 @@ E2E_PREFIXES = ("e2e/", ".github/workflows/e2e.yml")
 
 
 def plan(paths: Sequence[str], full: bool = False) -> tuple[list[dict[str, str]], bool]:
-    build_all = full or any(path.startswith(BUILD_ALL_PREFIXES) for path in paths)
     code_paths = [path for path in paths if not path.endswith(".md")]
+    build_all = full or any(path.startswith(BUILD_ALL_PREFIXES) for path in code_paths)
     images = [
         {"service": service, "image": image}
         for service, image in SERVICES.items()
@@ -25,7 +25,7 @@ def plan(paths: Sequence[str], full: bool = False) -> tuple[list[dict[str, str]]
     # Every application release must include a compatible schema image.
     if images or any(path.startswith("database/") for path in code_paths):
         images.append({"service": "database", "image": "ai-finance-platform/database"})
-    return images, bool(images) or any(path.startswith(E2E_PREFIXES) for path in paths)
+    return images, bool(images) or any(path.startswith(E2E_PREFIXES) for path in code_paths)
 
 
 def _changed_paths(base: str) -> list[str]:
