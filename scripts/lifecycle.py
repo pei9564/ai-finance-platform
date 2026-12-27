@@ -1,6 +1,7 @@
 """Cluster-wide Flux setup, separate from the finance workload opt-in."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -76,6 +77,23 @@ def install(k):
     check(k)
 
 
+def dry_run(k, obj):
+    label = obj['kind'] + '/' + obj['metadata']['name']
+    # The Job controller generates immutable selectors and pod labels on
+    # creation. Reusing the creator's field manager can prune them on reapply.
+    manager = 'finance-job-preview' if obj['kind'] == 'Job' else 'kustomize-controller'
+    try:
+        k.run('apply', '--server-side', '--field-manager=' + manager,
+              '--dry-run=server', '-f', '-', input=json.dumps(obj))
+    except RuntimeError as exc:
+        # API errors may contain the entire pod template. Report a category only.
+        message = str(exc).lower()
+        category = next((reason for reason in ('immutable', 'conflict', 'forbidden',
+                        'unauthorized', 'not found', 'invalid', 'timeout')
+                        if reason in message), 'API error')
+        raise CheckFailed(f'Server dry run failed for {label} ({category})') from None
+
+
 def preflight(k):
     # Require a reviewed local template match, including every non-image field.
     git('fetch', '-q', 'origin', 'refs/heads/deploy/homelab')
@@ -83,7 +101,17 @@ def preflight(k):
     state = json.loads(git('show', sha + ':release.json'))
     if set(state) != {*TARGETS, 'database'}:
         raise CheckFailed('Incomplete release')
-    objects = release_resources(state)
+    # The renderer invokes local kubectl kustomize. Never read a cluster
+    # credential for this offline step. The adapter retains the chosen context.
+    previous_config = os.environ.get('KUBECONFIG')
+    try:
+        os.environ['KUBECONFIG'] = os.devnull
+        objects = release_resources(state)
+    finally:
+        if previous_config is None:
+            os.environ.pop('KUBECONFIG', None)
+        else:
+            os.environ['KUBECONFIG'] = previous_config
     expected = migration_files(state)
     expected.update({obj['metadata']['name'] + '.json': obj for obj in objects})
     expected['kustomization.yaml'] = dict(apiVersion='kustomize.config.k8s.io/v1beta1',
@@ -106,8 +134,7 @@ def preflight(k):
                     raise CheckFailed(f'Unexpected selector, containers or strategy for {name}')
                 previous = containers[0]['image']
             print(name, previous, '->', container['image'])
-        k.run('apply', '--server-side', '--field-manager=kustomize-controller',
-              '--dry-run=server', '-f', '-', input=json.dumps(obj))
+        dry_run(k, obj)
     return sha
 
 
