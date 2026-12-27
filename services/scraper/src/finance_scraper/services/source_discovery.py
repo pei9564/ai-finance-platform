@@ -166,42 +166,54 @@ def discover(value: str) -> dict:
     parts = urlsplit(url)
     host = parts.hostname or ""
     if host in ("youtube.com", "www.youtube.com", "m.youtube.com"):
-        channel = parse_qs(parts.query).get("channel_id", [None])[0]
-        match = re.match(r"^/channel/(UC[\w-]{22})(?:/|$)", parts.path)
-        channel = match[1] if match else channel
-        if parts.path.startswith(("/watch", "/shorts/", "/playlist")):
-            raise DiscoveryError(
-                "請貼上 YouTube「頻道」網址或 @名稱；單支影片可在 Voice Notes 轉成文字。"
-            )
-        if not channel:
-            data, _ = fetch_public(url)
-            match = re.search(
-                r'"(?:channelId|externalId)"\s*:\s*"(UC[\w-]{22})"',
-                data.decode("utf-8", errors="replace"),
-            )
-            if not match:
-                raise DiscoveryError(
-                    "無法辨識這個頻道，請改貼 youtube.com/channel/UC… 的頻道網址。"
-                )
-            channel = match[1]
-        if not re.fullmatch(r"UC[\w-]{22}", channel):
-            raise DiscoveryError("YouTube 頻道編號不完整，請重新複製頻道網址。")
-        feed_url = "https://www.youtube.com/feeds/videos.xml?channel_id=" + channel
-        data, final = fetch_public(feed_url)
-        return _feed_preview(data, final, "youtube")
+        return _youtube_preview(url, parts)
     if host == "youtu.be":
         raise DiscoveryError("這是單支影片網址，請改貼 YouTube 頻道網址或 @名稱。")
     if host in ("github.com", "www.github.com"):
-        match = re.fullmatch(r"/([\w.-]+)/([\w.-]+?)(?:\.git)?/?", parts.path)
+        return _github_preview(parts.path)
+    return _website_preview(url, host)
+
+
+def _youtube_preview(url, parts):
+    channel = parse_qs(parts.query).get("channel_id", [None])[0]
+    match = re.match(r"^/channel/(UC[\w-]{22})(?:/|$)", parts.path)
+    channel = match[1] if match else channel
+    if parts.path.startswith(("/watch", "/shorts/", "/playlist")):
+        raise DiscoveryError(
+            "請貼上 YouTube「頻道」網址或 @名稱；單支影片可在 Voice Notes 轉成文字。"
+        )
+    if not channel:
+        data, _ = fetch_public(url)
+        match = re.search(
+            r'"(?:channelId|externalId)"\s*:\s*"(UC[\w-]{22})"',
+            data.decode("utf-8", errors="replace"),
+        )
         if not match:
-            raise DiscoveryError("請貼上 GitHub 專案網址，例如 github.com/owner/repository。")
-        return {
-            "kind": "github",
-            "url": f"https://github.com/{match[1]}/{match[2]}",
-            "name": f"{match[1]}/{match[2]}",
-            "preview": [],
-            "message": "將追蹤這個專案的版本更新。",
-        }
+            raise DiscoveryError(
+                "無法辨識這個頻道，請改貼 youtube.com/channel/UC… 的頻道網址。"
+            )
+        channel = match[1]
+    if not re.fullmatch(r"UC[\w-]{22}", channel):
+        raise DiscoveryError("YouTube 頻道編號不完整，請重新複製頻道網址。")
+    feed_url = "https://www.youtube.com/feeds/videos.xml?channel_id=" + channel
+    data, final = fetch_public(feed_url)
+    return _feed_preview(data, final, "youtube")
+
+
+def _github_preview(path):
+    match = re.fullmatch(r"/([\w.-]+)/([\w.-]+?)(?:\.git)?/?", path)
+    if not match:
+        raise DiscoveryError("請貼上 GitHub 專案網址，例如 github.com/owner/repository。")
+    return {
+        "kind": "github",
+        "url": f"https://github.com/{match[1]}/{match[2]}",
+        "name": f"{match[1]}/{match[2]}",
+        "preview": [],
+        "message": "將追蹤這個專案的版本更新。",
+    }
+
+
+def _website_preview(url, host):
     data, final = fetch_public(url)
     feed = feedparser.parse(data)
     if feed.get("version") or feed.get("entries"):

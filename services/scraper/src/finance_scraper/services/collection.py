@@ -24,52 +24,7 @@ class SubscriptionCollector:
     def collect(self):
         row = self.row
         try:
-            if row["kind"] == "rss":
-                events = self.collector._fetch_rss(getattr(self.config, row["source"]).rss_feeds[0])
-            elif row["kind"] in ("youtube", "podcast"):
-                events = self.collector._collect_channel(
-                    getattr(self.config.media, row["source"]).channels[0]
-                )
-            elif row["kind"] == "webpage":
-                import hashlib
-
-                from finance_scraper.domain import RawNewsEvent
-
-                data, _ = fetch_public(row["url"])
-                title, text, _ = parse_page(data)
-                if len(text) < 80:
-                    raise DiscoveryError("這個頁面沒有足夠可讀文字，可能需要登入或 JavaScript。")
-                text = text[:100000]
-                events = [
-                    RawNewsEvent(
-                        title=title or row["name"],
-                        url=row["url"],
-                        created_at=datetime.now(UTC),
-                        body=text,
-                        body_lang=row["lang"],
-                        feed_name=row["name"],
-                        processing={
-                            "web_page": {
-                                "content_sha256": hashlib.sha256(text.encode()).hexdigest(),
-                                "checked_at": datetime.now(UTC).isoformat(),
-                            }
-                        },
-                    )
-                ]
-            elif row["kind"] == "github":
-                self.collector.strict = True
-                owner, name = row["url"].rstrip("/").split("/")[-2:]
-                events = self.collector._collect_repo(RepoConfig(owner=owner, name=name))
-            elif row.get("metadata", {}).get("builtin") == "hackernews":
-                events = self.collector._fetch_hackernews()
-            elif row.get("metadata", {}).get("builtin") == "huggingface":
-                events = self.collector._fetch_hf_papers()
-            else:
-                if not self.deps.llm:
-                    raise DiscoveryError("arXiv 精選需要可用的 LLM，請先確認模型服務。")
-                events = self.collector._fetch_arxiv()
-                if len(events) > self.config.papers.arxiv_top_n > 0:
-                    events = self.collector._curate(events)
+            events = self._fetch(row)
             from finance_scraper.services.subscription_filters import filter_reason
 
             accepted = [
@@ -93,6 +48,60 @@ class SubscriptionCollector:
                 else "來源讀取失敗，請檢查網址、網路或服務權限後重試。"
             )
             raise
+
+
+    def _fetch(self, row):
+        if row["kind"] == "rss":
+            events = self.collector._fetch_rss(getattr(self.config, row["source"]).rss_feeds[0])
+        elif row["kind"] in ("youtube", "podcast"):
+            events = self.collector._collect_channel(
+                getattr(self.config.media, row["source"]).channels[0]
+            )
+        elif row["kind"] == "webpage":
+            return _webpage_events(row)
+        elif row["kind"] == "github":
+            self.collector.strict = True
+            owner, name = row["url"].rstrip("/").split("/")[-2:]
+            events = self.collector._collect_repo(RepoConfig(owner=owner, name=name))
+        elif row.get("metadata", {}).get("builtin") == "hackernews":
+            events = self.collector._fetch_hackernews()
+        elif row.get("metadata", {}).get("builtin") == "huggingface":
+            events = self.collector._fetch_hf_papers()
+        else:
+            if not self.deps.llm:
+                raise DiscoveryError("arXiv 精選需要可用的 LLM，請先確認模型服務。")
+            events = self.collector._fetch_arxiv()
+            if len(events) > self.config.papers.arxiv_top_n > 0:
+                events = self.collector._curate(events)
+        return events
+
+
+def _webpage_events(row):
+    import hashlib
+
+    from finance_scraper.domain import RawNewsEvent
+
+    data, _ = fetch_public(row["url"])
+    title, text, _ = parse_page(data)
+    if len(text) < 80:
+        raise DiscoveryError("這個頁面沒有足夠可讀文字，可能需要登入或 JavaScript。")
+    text = text[:100000]
+    return [
+        RawNewsEvent(
+            title=title or row["name"],
+            url=row["url"],
+            created_at=datetime.now(UTC),
+            body=text,
+            body_lang=row["lang"],
+            feed_name=row["name"],
+            processing={
+                "web_page": {
+                    "content_sha256": hashlib.sha256(text.encode()).hexdigest(),
+                    "checked_at": datetime.now(UTC).isoformat(),
+                }
+            },
+        )
+    ]
 
 
 def build_subscriptions(rows, config, secrets, llm, lookback, seen):

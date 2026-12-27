@@ -8,6 +8,9 @@ import re
 import copy
 import requests
 
+_CHUNK_SIZE = 4000
+_MAX_MERGE_ROUNDS = 6
+
 MODES = {'summary': '重點摘要', 'minutes': '會議紀錄', 'actions': '待辦事項'}
 INSTRUCTIONS = {
     'summary': '整理主題、重點與結論。',
@@ -86,7 +89,7 @@ class NotesService:
             sources, annotated = source_text(job.result.text, job.result.srt)
             state = copy.deepcopy(previous)
             state.update({'status': 'running', 'stage': '分段整理', 'completed': 0,
-                     'chunks': (len(job.result.text) + 3999) // 4000,
+                     'chunks': (len(job.result.text) + _CHUNK_SIZE - 1) // _CHUNK_SIZE,
                      'model': self.settings.vllm_model, 'prompt_version': 'notes-v2',
                      'instruction': instruction.strip(), 'error': None})
             self.jobs.update_note(job_id, mode, state)
@@ -104,48 +107,42 @@ class NotesService:
             calls += 1
             return self.client.chat(('使用者整理偏好：' + state['instruction'] + '\n\n' if state.get('instruction') else '') + content, mode)
         try:
-            chunks = [text[i:i+4000] for i in range(0, len(text), 4000)]
-            state['chunks'] = len(chunks)
-            outputs = []
-            for chunk in chunks:
-                if self._stop.is_set() or self.jobs.get(job_id) is None:
-                    return
-                outputs.append(chat(chunk))
-                state['completed'] += 1
-                self.jobs.update_note(job_id, mode, dict(state))
-            # Hierarchical reduction avoids dropping later portions of long transcripts.
-            for _ in range(6):
-                if len(outputs) == 1:
-                    break
-                combined = '\n\n'.join(outputs)
-                groups = [combined[i:i+4000] for i in range(0, len(combined), 4000)]
-                outputs = []
-                state['stage'] = '合併整理'
-                self.jobs.update_note(job_id, mode, dict(state))
-                for group in groups:
-                    if self._stop.is_set() or self.jobs.get(job_id) is None:
-                        return
-                    outputs.append(chat('整合以下筆記、合併重複項目並保留差異：\n' + group))
-            if len(outputs) != 1:
-                raise NotesError('分段結果過長，無法完整合併；請改用較短音檔。')
-            valid = {source['id']: source for source in (sources or [])}
-            used = list(dict.fromkeys(re.findall(r'\[S(\d+)\]', outputs[0])))
-            refs = [valid['S'+sid] for sid in used if 'S'+sid in valid]
-            output = re.sub(r'\[S(\d+)\]', lambda m: m[0] if 'S'+m[1] in valid else '[引用無法對應]', outputs[0])
-            previous = previous or {}
-            history = list(previous.get('versions', []))
-            if previous.get('text'):
-                history.append({k:v for k,v in previous.items() if k not in ('versions', 'original')})
-            original = previous.get('original') or ({'text': previous['text'], 'references': previous.get('references', []), 'generated_at': previous.get('generated_at')} if previous.get('text') else None)
-            state.pop('edited_text', None); state.pop('edited_at', None)
-            state.update(status='done', text=output, references=refs,
-                generated_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                input_chars=input_chars or len(text), input_truncated=False, versions=history[-10:])
-            state['original'] = original or {k: state[k] for k in ('text', 'references', 'generated_at', 'model', 'prompt_version', 'input_chars')}
+            result = self._generate(job_id, mode, text, state, chat)
+            if result is None:
+                return
+            output, refs = _resolve_references(result, sources)
+            _finish_note(state, previous, output, refs, input_chars or len(text))
         except Exception as exc:
             state.update(status='error', error=str(exc) if isinstance(exc, NotesError) else '整理中斷，請稍後重試。')
         if not self._stop.is_set():
             self.jobs.update_note(job_id, mode, state)
+
+    def _generate(self, job_id, mode, text, state, chat):
+        chunks = _chunks(text)
+        state['chunks'] = len(chunks)
+        outputs = []
+        for chunk in chunks:
+            if self._stop.is_set() or self.jobs.get(job_id) is None:
+                return None
+            outputs.append(chat(chunk))
+            state['completed'] += 1
+            self.jobs.update_note(job_id, mode, dict(state))
+        # Hierarchical reduction avoids dropping later portions of long transcripts.
+        for _ in range(_MAX_MERGE_ROUNDS):
+            if len(outputs) == 1:
+                break
+            combined = '\n\n'.join(outputs)
+            groups = _chunks(combined)
+            outputs = []
+            state['stage'] = '合併整理'
+            self.jobs.update_note(job_id, mode, dict(state))
+            for group in groups:
+                if self._stop.is_set() or self.jobs.get(job_id) is None:
+                    return None
+                outputs.append(chat('整合以下筆記、合併重複項目並保留差異：\n' + group))
+        if len(outputs) != 1:
+            raise NotesError('分段結果過長，無法完整合併；請改用較短音檔。')
+        return outputs[0]
 
     def close(self):
         self._stop.set()
@@ -170,3 +167,29 @@ def source_text(text, srt):
     # Repeat the source ID for long blocks so later pieces keep their attribution.
     annotated = '\n'.join(f"[{s['id']}] {s['quote'][i:i+3000]}" for s in sources for i in range(0, len(s['quote']), 3000))
     return sources, annotated
+
+
+def _chunks(text):
+    return [text[i:i + _CHUNK_SIZE] for i in range(0, len(text), _CHUNK_SIZE)]
+
+
+def _resolve_references(text, sources):
+    valid = {source['id']: source for source in (sources or [])}
+    used = list(dict.fromkeys(re.findall(r'\[S(\d+)\]', text)))
+    refs = [valid['S'+sid] for sid in used if 'S'+sid in valid]
+    output = re.sub(r'\[S(\d+)\]', lambda m: m[0] if 'S'+m[1] in valid else '[引用無法對應]', text)
+    return output, refs
+
+
+def _finish_note(state, previous, output, refs, input_chars):
+    previous = previous or {}
+    history = list(previous.get('versions', []))
+    if previous.get('text'):
+        history.append({k:v for k,v in previous.items() if k not in ('versions', 'original')})
+    original = previous.get('original') or ({'text': previous['text'], 'references': previous.get('references', []), 'generated_at': previous.get('generated_at')} if previous.get('text') else None)
+    state.pop('edited_text', None)
+    state.pop('edited_at', None)
+    state.update(status='done', text=output, references=refs,
+        generated_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        input_chars=input_chars, input_truncated=False, versions=history[-10:])
+    state['original'] = original or {k: state[k] for k in ('text', 'references', 'generated_at', 'model', 'prompt_version', 'input_chars')}

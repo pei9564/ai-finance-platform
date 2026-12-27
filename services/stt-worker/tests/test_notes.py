@@ -170,3 +170,22 @@ def test_library_searches_old_transcripts_tags_and_favorites(settings):
     assert jobs.library(tag='other')[1]==0
     assert jobs.library(status='error')[1]==0
     assert jobs.library(page=2,limit=1)[0]==[]
+
+
+def test_notes_bound_merge_rounds(settings):
+    jobs = JobService(InMemoryJobRepository(), jobs_window_hours=48)
+    jid = completed(jobs, 'a' * 5000)
+    client = Client()
+
+    def no_reduction(text, mode):
+        client.calls.append(text)
+        return 'a' * 4000
+
+    client.chat = no_reduction
+    service = NotesService(jobs, settings, client)
+    service.start(jid, 'summary')
+    finish(service)
+    note = jobs.get(jid).details['notes']['summary']
+    assert note['status'] == 'error'
+    assert '無法完整合併' in note['error']
+    assert len(client.calls) == 2 + sum(range(3, 9))
