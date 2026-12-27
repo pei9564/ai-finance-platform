@@ -1,10 +1,10 @@
 {
   "scraper": {
-    "digest": "sha256:3805960d3182f3f83895fe7383ab2a0f913e9698a250fb9e5a2e275ef8993ddb",
-    "source": "8e5c1abb90810ae0379b5fe5c06461b8549c1242"
+    "digest": "sha256:95fa9e14bcf00997507469472ee9744a9badbf1d0f68521f2c512488ee8c2435",
+    "source": "76424652663a4d332123818d2a09764c919b03ef"
   },
   "stt-worker": {
-    "digest": "sha256:9b0e82e671e31d228ed7ca45d59cdebe1bb6920c8facb8784f05f166078e0ac6",
-    "source": "8e5c1abb90810ae0379b5fe5c06461b8549c1242"
+    "digest": "sha256:23e85ad0a71f8c3ad9746bfc08ddff2275b89960fc2c2e576e6d0c8c112ec145",
+    "source": "76424652663a4d332123818d2a09764c919b03ef"
   }
 }

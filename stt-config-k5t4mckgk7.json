@@ -1,0 +1,29 @@
+{
+  "apiVersion": "v1",
+  "data": {
+    "BATCH_SIZE": "4",
+    "COMPUTE_TYPE": "int8",
+    "DEVICE": "cuda",
+    "DOWNLOAD_TIMEOUT_SECONDS": "600",
+    "LANGUAGE": "zh",
+    "LLM_TIMEOUT_SECONDS": "120",
+    "MAX_AUDIO_SECONDS": "7200",
+    "MAX_BATCH_SIZE": "16",
+    "MAX_DOWNLOAD_BYTES": "536870912",
+    "MAX_FEED_EPISODES": "20",
+    "MAX_JOB_SECONDS": "7200",
+    "MAX_PENDING_JOBS": "20",
+    "MAX_UPLOAD_BYTES": "536870912",
+    "MIN_FREE_DISK_BYTES": "536870912",
+    "MODEL": "medium",
+    "SCRAPER_PUBLIC_PORT": "8080",
+    "SCRAPER_PUBLIC_URL": "",
+    "VLLM_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "VLLM_MODEL": "gemini-2.5-flash"
+  },
+  "kind": "ConfigMap",
+  "metadata": {
+    "name": "stt-config-k5t4mckgk7",
+    "namespace": "finance"
+  }
+}

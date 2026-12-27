@@ -6,10 +6,15 @@
     "namespace": "finance"
   },
   "spec": {
+    "replicas": 1,
     "selector": {
       "matchLabels": {
         "app": "stt"
       }
+    },
+    "strategy": {
+      "type": "Recreate",
+      "rollingUpdate": null
     },
     "template": {
       "metadata": {
@@ -20,15 +25,140 @@
       "spec": {
         "containers": [
           {
+            "env": [
+              {
+                "name": "VLLM_API_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "VLLM_API_KEY",
+                    "name": "app-secrets",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "ALERT_WEBHOOK_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "ALERT_WEBHOOK_URL",
+                    "name": "app-secrets",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "POSTGRES_USER",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "POSTGRES_USER",
+                    "name": "app-secrets"
+                  }
+                }
+              },
+              {
+                "name": "POSTGRES_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "POSTGRES_PASSWORD",
+                    "name": "app-secrets"
+                  }
+                }
+              },
+              {
+                "name": "POSTGRES_DB",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "POSTGRES_DB",
+                    "name": "app-secrets"
+                  }
+                }
+              },
+              {
+                "name": "DB_URL",
+                "value": "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)"
+              }
+            ],
+            "envFrom": [
+              {
+                "configMapRef": {
+                  "name": "stt-config-k5t4mckgk7"
+                }
+              }
+            ],
+            "image": "ghcr.io/pei9564/ai-finance-platform/stt-worker@sha256:23e85ad0a71f8c3ad9746bfc08ddff2275b89960fc2c2e576e6d0c8c112ec145",
+            "livenessProbe": {
+              "httpGet": {
+                "path": "/healthz",
+                "port": 8000
+              },
+              "periodSeconds": 15,
+              "timeoutSeconds": 5
+            },
             "name": "stt",
-            "image": "ghcr.io/pei9564/ai-finance-platform/stt-worker@sha256:9b0e82e671e31d228ed7ca45d59cdebe1bb6920c8facb8784f05f166078e0ac6"
+            "ports": [
+              {
+                "containerPort": 8000
+              }
+            ],
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/readyz",
+                "port": 8000
+              },
+              "periodSeconds": 10,
+              "timeoutSeconds": 5
+            },
+            "resources": {
+              "limits": {
+                "nvidia.com/gpu": 1
+              },
+              "requests": {
+                "cpu": "100m",
+                "memory": "512Mi"
+              }
+            },
+            "startupProbe": {
+              "failureThreshold": 180,
+              "httpGet": {
+                "path": "/healthz",
+                "port": 8000
+              },
+              "periodSeconds": 10
+            },
+            "volumeMounts": [
+              {
+                "mountPath": "/data/uploads",
+                "name": "uploads"
+              },
+              {
+                "mountPath": "/root/.cache/huggingface",
+                "name": "hf-cache"
+              }
+            ]
+          }
+        ],
+        "imagePullSecrets": [
+          {
+            "name": "ghcr-cred"
+          }
+        ],
+        "runtimeClassName": "nvidia",
+        "volumes": [
+          {
+            "name": "uploads",
+            "persistentVolumeClaim": {
+              "claimName": "stt-uploads"
+            }
+          },
+          {
+            "hostPath": {
+              "path": "/opt/hf-cache",
+              "type": "DirectoryOrCreate"
+            },
+            "name": "hf-cache"
           }
         ]
       }
-    },
-    "strategy": {
-      "type": "Recreate",
-      "rollingUpdate": null
     }
   }
 }

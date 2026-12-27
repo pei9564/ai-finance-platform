@@ -6,6 +6,7 @@
     "namespace": "finance"
   },
   "spec": {
+    "replicas": 1,
     "selector": {
       "matchLabels": {
         "app": "scraper"
@@ -20,8 +21,120 @@
       "spec": {
         "containers": [
           {
+            "env": [
+              {
+                "name": "ALERT_WEBHOOK_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "ALERT_WEBHOOK_URL",
+                    "name": "app-secrets",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "POSTGRES_USER",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "POSTGRES_USER",
+                    "name": "app-secrets"
+                  }
+                }
+              },
+              {
+                "name": "POSTGRES_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "POSTGRES_PASSWORD",
+                    "name": "app-secrets"
+                  }
+                }
+              },
+              {
+                "name": "POSTGRES_DB",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "POSTGRES_DB",
+                    "name": "app-secrets"
+                  }
+                }
+              },
+              {
+                "name": "PG_DSN",
+                "value": "postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)"
+              },
+              {
+                "name": "GITHUB_TOKEN",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "GITHUB_TOKEN",
+                    "name": "app-secrets"
+                  }
+                }
+              },
+              {
+                "name": "VLLM_API_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "VLLM_API_KEY",
+                    "name": "app-secrets"
+                  }
+                }
+              }
+            ],
+            "envFrom": [
+              {
+                "configMapRef": {
+                  "name": "scraper-config-kb4747m8t2"
+                }
+              }
+            ],
+            "image": "ghcr.io/pei9564/ai-finance-platform/scraper@sha256:95fa9e14bcf00997507469472ee9744a9badbf1d0f68521f2c512488ee8c2435",
+            "livenessProbe": {
+              "httpGet": {
+                "path": "/healthz",
+                "port": 8080
+              },
+              "periodSeconds": 15,
+              "timeoutSeconds": 5
+            },
             "name": "scraper",
-            "image": "ghcr.io/pei9564/ai-finance-platform/scraper@sha256:3805960d3182f3f83895fe7383ab2a0f913e9698a250fb9e5a2e275ef8993ddb"
+            "ports": [
+              {
+                "containerPort": 8080
+              }
+            ],
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/readyz",
+                "port": 8080
+              },
+              "initialDelaySeconds": 10,
+              "periodSeconds": 10,
+              "timeoutSeconds": 5
+            },
+            "resources": {
+              "limits": {
+                "memory": "512Mi"
+              },
+              "requests": {
+                "cpu": "100m",
+                "memory": "256Mi"
+              }
+            },
+            "startupProbe": {
+              "failureThreshold": 60,
+              "httpGet": {
+                "path": "/healthz",
+                "port": 8080
+              },
+              "periodSeconds": 5
+            }
+          }
+        ],
+        "imagePullSecrets": [
+          {
+            "name": "ghcr-cred"
           }
         ]
       }
