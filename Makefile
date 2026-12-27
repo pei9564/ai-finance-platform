@@ -24,7 +24,9 @@ help:
 	  'make k8s-init              Create missing finance namespace and STT uploads PVC' \
 	  'make k8s-render            Render homelab manifests (K8S_OVERLAY=cpu supported)' \
 	  'make k8s-check             Check both Kustomize overlays without a cluster' \
-	  'make k8s-diff / k8s-deploy Preview / apply to the selected Kubernetes context' \
+	  'make k8s-bootstrap         Create missing infrastructure before Flux (k8s-deploy alias)' \
+	  'make flux-status / flux-reconcile   Inspect or request GitOps sync' \
+	  'make flux-suspend / flux-resume     Pause or resume apps and schema' \
 	  'make k8s-target            Show context/API server (KUBE_CONFIG=/path supported)' \
 	  'make k8s-doctor            Check nodes, GPU, Secrets and storage (read-only)' \
 	  'make k8s-gpu-render        Preview the pinned NVIDIA device plugin' \
@@ -46,6 +48,8 @@ k8s-render:
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(K8S_DIR)"
 
 k8s-check:
+	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/optional/monitor" >/dev/null
+	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/optional/headlamp" >/dev/null
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/overlays/homelab" > /dev/null
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/overlays/cpu" > /dev/null
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/optional/vllm-external" > /dev/null
@@ -70,13 +74,25 @@ k8s-init: k8s-target
 k8s-diff: k8s-target
 	@$(KUBE) diff -k "$(K8S_DIR)"
 
-k8s-deploy: k8s-target
-	@set -eu; resources=$$($(KUBE) api-resources --api-group=kustomize.toolkit.fluxcd.io -o name); \
-	if printf '%s\n' "$$resources" | grep -qx 'kustomizations.kustomize.toolkit.fluxcd.io'; then \
-	  owner=$$($(KUBE) -n flux-system get kustomizations.kustomize.toolkit.fluxcd.io finance-homelab --ignore-not-found -o name); \
-	  if [ -n "$$owner" ]; then echo 'finance-homelab is managed by Flux. Use GitOps.' >&2; exit 1; fi; \
-	fi
-	@$(KUBE) apply -k "$(K8S_DIR)"
+.PHONY: k8s-bootstrap flux-status flux-reconcile flux-suspend flux-resume
+k8s-deploy: k8s-bootstrap
+k8s-bootstrap: k8s-target
+	@$(PYTHON) "$(ROOT)/scripts/bootstrap.py" $(CLUSTER_ARGS)
+
+FLUX_K := $(KUBE) -n flux-system
+KS := kustomizations.kustomize.toolkit.fluxcd.io
+SRC := gitrepositories.source.toolkit.fluxcd.io
+flux-status: k8s-target
+	@$(FLUX_K) get $(SRC) finance-homelab
+	@$(FLUX_K) get $(KS) finance-schema finance-homelab
+
+flux-reconcile: k8s-target
+	@set -eu; for obj in $(SRC)/finance-homelab $(KS)/finance-schema $(KS)/finance-homelab; do \
+	  $(FLUX_K) annotate --overwrite "$$obj" reconcile.fluxcd.io/requestedAt="$$(date -u +%s%N)"; done
+
+flux-suspend flux-resume: k8s-target
+	@set -eu; for obj in $(if $(filter flux-suspend,$@),finance-homelab finance-schema,finance-schema finance-homelab); do \
+	  $(FLUX_K) patch $(KS) "$$obj" --type=merge -p '{"spec":{"suspend":$(if $(filter flux-suspend,$@),true,false)}}'; done
 
 k8s-status:
 	@$(KUBE) -n $(K8S_NAMESPACE) get pods,services,pvc -o wide
