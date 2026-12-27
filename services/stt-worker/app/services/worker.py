@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import logging
 import threading
 import time
@@ -14,6 +15,32 @@ from app.services.job_service import JobService
 from app.services.transcription import TranscriptionService
 
 log = logging.getLogger(__name__)
+
+
+@dataclass
+class _JobProgress:
+    jobs: JobService
+    job_id: str
+    request_id: str
+    started: float
+    stage: str = "starting"
+    saved_stage: str | None = None
+    saved_at: float = -10.0
+    saved_progress: int = -1
+
+    def report(self, next_stage: str, progress: int | None = None) -> None:
+        now = time.monotonic()
+        if next_stage != self.stage:
+            log.info("event=job_stage job_id=%s request_id=%s stage=%s elapsed_seconds=%.3f",
+                     self.job_id, self.request_id, next_stage, now - self.started)
+            self.stage = next_stage
+        # Persist every transition, otherwise at five seconds or five percentage points.
+        due = progress is not None and (now - self.saved_at >= 5 or progress - self.saved_progress >= 5)
+        if self.stage != self.saved_stage or due:
+            self.jobs.update_progress(self.job_id, self.stage, progress)
+            self.saved_stage = self.stage
+            self.saved_at = now
+            self.saved_progress = progress or 0
 
 
 class TranscriptionWorker:
@@ -65,37 +92,13 @@ class TranscriptionWorker:
         if not self._jobs.mark_running(job_id):
             return
         request_id = job.details.get('request_id', '')
-        stage = 'starting'
+        progress = _JobProgress(self._jobs, job_id, request_id, started)
         log.info("event=job_started job_id=%s request_id=%s source_type=%s", job_id, request_id, job.type.value)
-        def expired():
-            try:
-                if self._jobs.expire(job_id):
-                    log.warning("event=job_timeout job_id=%s request_id=%s stage=%s timeout_seconds=%s",
-                                job_id, request_id, stage, self._max_job_seconds)
-                    if self._observer:
-                        self._observer.alert("job_timeout", job_id=job_id)
-                    self._timed_out.set()
-                    self._stopping.set()
-            except Exception:
-                self._timed_out.set()
-                self._stopping.set()
-                log.exception('job %s timeout persistence failed', job_id)
-        watchdog = threading.Timer(self._max_job_seconds, expired)
+        watchdog = threading.Timer(self._max_job_seconds, self._expire, args=(progress,))
         watchdog.daemon = True
         watchdog.start()
         try:
-            last = [None, -10.0, -1]
-            def report(next_stage, progress=None):
-                nonlocal stage
-                now = time.monotonic()
-                if next_stage != stage:
-                    log.info("event=job_stage job_id=%s request_id=%s stage=%s elapsed_seconds=%.3f",
-                             job_id, request_id, next_stage, now - started)
-                    stage = next_stage
-                if stage != last[0] or progress is not None and (now - last[1] >= 5 or progress - last[2] >= 5):
-                    self._jobs.update_progress(job_id, stage, progress)
-                    last[:] = [stage, now, progress or 0]
-            result = self._transcription.process(job, on_stage=report)
+            result = self._transcription.process(job, on_stage=progress.report)
             if self._timed_out.is_set():
                 return
             watchdog.cancel()
@@ -112,7 +115,7 @@ class TranscriptionWorker:
             if self._observer:
                 self._observer.alert(code, job_id=job_id)
             log.error("event=job_failed job_id=%s request_id=%s stage=%s code=%s error_type=%s",
-                      job_id, request_id, stage, code, type(e).__name__)
+                      job_id, request_id, progress.stage, code, type(e).__name__)
             if isinstance(e, YtDlpError):
                 log.warning("event=download_failed job_id=%s request_id=%s source_host=%r exit_code=%s reason=%s",
                             job_id, request_id, e.source_host, e.exit_code, e.reason)
@@ -125,3 +128,18 @@ class TranscriptionWorker:
             if self._observer:
                 self._observer.record_operation(final_status, elapsed)
             log.info('job_id=%s request_id=%s status=%s duration_seconds=%.3f', job_id, request_id, final_status, elapsed)
+
+    def _expire(self, progress: _JobProgress) -> None:
+        job_id, request_id = progress.job_id, progress.request_id
+        try:
+            if self._jobs.expire(job_id):
+                log.warning("event=job_timeout job_id=%s request_id=%s stage=%s timeout_seconds=%s",
+                            job_id, request_id, progress.stage, self._max_job_seconds)
+                if self._observer:
+                    self._observer.alert("job_timeout", job_id=job_id)
+                self._timed_out.set()
+                self._stopping.set()
+        except Exception:
+            self._timed_out.set()
+            self._stopping.set()
+            log.exception('job %s timeout persistence failed', job_id)

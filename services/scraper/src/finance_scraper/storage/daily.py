@@ -88,45 +88,48 @@ async def upsert_run(day_str: str, daily_summary: str, events: list[dict[str, An
             # remove already saved articles. Retention cleanup is handled by prune_before.
             if not events:
                 return
-            rows = []
-            seen: set[str] = set()
-            for i, e in enumerate(events):
-                uid = e.get("uid") or _compute_uid(e.get("source", ""), e.get("url", ""))
-                if uid in seen:
-                    continue
-                seen.add(uid)
-                rows.append((
-                    uid,
-                    day,
-                    i,
-                    e.get("source", ""),
-                    e.get("repo"),
-                    e.get("type", ""),
-                    e.get("classification"),
-                    e.get("title", ""),
-                    e.get("url", ""),
-                    _to_dt(e["created_at"]),
-                    e.get("impact_level"),
-                    e.get("ai_summary"),
-                    e.get("body"),
-                    e.get("body_lang"),
-                    list(e.get("tags") or []),
-                    list(e.get("migration_steps") or []),
-                    e.get("feed_name"),
-                    e.get("score"),
-                    list(e.get("authors") or []),
-                    list(e.get("categories") or []),
-                    e.get("arxiv_id"),
-                    json.dumps(e.get("processing") or {}),
-                ))
-            # uid 是全域 PK，同一篇跨日重複出現
-            # (RSS 重發、YouTube lookback、arXiv 跨日重映)時會撞舊資料,
-            # 故走 upsert 以最新 run 的內容為準。
-            # 但「翻譯/摘要」的成果不能被重蒐集蓋掉 — title/body/body_lang/ai_summary
-            # 用 COALESCE 保留 DB 內非空值(舊資料是「中文/已摘要」就尊重它,
-            # 新資料只有在 DB 原本是空/null 時才填入)。
-            await conn.executemany(
-                """INSERT INTO events (
+            await conn.executemany(_UPSERT_EVENT, _event_rows(day, events))
+
+
+def _event_rows(day: date_t, events: list[dict[str, Any]]) -> list[tuple]:
+    """Keep the first occurrence of each uid and its original position."""
+    rows = []
+    seen: set[str] = set()
+    for i, e in enumerate(events):
+        uid = e.get("uid") or _compute_uid(e.get("source", ""), e.get("url", ""))
+        if uid in seen:
+            continue
+        seen.add(uid)
+        rows.append((
+            uid,
+            day,
+            i,
+            e.get("source", ""),
+            e.get("repo"),
+            e.get("type", ""),
+            e.get("classification"),
+            e.get("title", ""),
+            e.get("url", ""),
+            _to_dt(e["created_at"]),
+            e.get("impact_level"),
+            e.get("ai_summary"),
+            e.get("body"),
+            e.get("body_lang"),
+            list(e.get("tags") or []),
+            list(e.get("migration_steps") or []),
+            e.get("feed_name"),
+            e.get("score"),
+            list(e.get("authors") or []),
+            list(e.get("categories") or []),
+            e.get("arxiv_id"),
+            json.dumps(e.get("processing") or {}),
+        ))
+    return rows
+
+
+# A changed web page invalidates derived fields. Bind all event data through asyncpg.
+_PAGE_CHANGED = """EXCLUDED.processing ? 'web_page' AND EXCLUDED.processing->'web_page'->>'content_sha256' IS DISTINCT FROM events.processing->'web_page'->>'content_sha256'"""
+_UPSERT_EVENT = f"""INSERT INTO events (
                     uid, date, position, source, repo, event_type, classification,
                     title, url, created_at, impact_level, ai_summary, body, body_lang,
                     tags, migration_steps, feed_name, score, authors, categories,
@@ -140,15 +143,15 @@ async def upsert_run(day_str: str, daily_summary: str, events: list[dict[str, An
                      repo            = EXCLUDED.repo,
                      event_type      = EXCLUDED.event_type,
                      classification  = COALESCE(events.classification, EXCLUDED.classification),
-                     title           = CASE WHEN EXCLUDED.processing ? 'web_page' AND EXCLUDED.processing->'web_page'->>'content_sha256' IS DISTINCT FROM events.processing->'web_page'->>'content_sha256' THEN EXCLUDED.title WHEN events.body_lang = 'zh' THEN events.title
+                     title           = CASE WHEN {_PAGE_CHANGED} THEN EXCLUDED.title WHEN events.body_lang = 'zh' THEN events.title
                                             ELSE EXCLUDED.title END,
                      url             = EXCLUDED.url,
                      created_at      = EXCLUDED.created_at,
                      impact_level    = COALESCE(events.impact_level, EXCLUDED.impact_level),
-                     ai_summary      = CASE WHEN EXCLUDED.processing ? 'web_page' AND EXCLUDED.processing->'web_page'->>'content_sha256' IS DISTINCT FROM events.processing->'web_page'->>'content_sha256' THEN EXCLUDED.ai_summary ELSE COALESCE(NULLIF(events.ai_summary, ''), EXCLUDED.ai_summary) END,
-                     body            = CASE WHEN EXCLUDED.processing ? 'web_page' AND EXCLUDED.processing->'web_page'->>'content_sha256' IS DISTINCT FROM events.processing->'web_page'->>'content_sha256' THEN EXCLUDED.body WHEN events.body_lang = 'zh' THEN events.body
+                     ai_summary      = CASE WHEN {_PAGE_CHANGED} THEN EXCLUDED.ai_summary ELSE COALESCE(NULLIF(events.ai_summary, ''), EXCLUDED.ai_summary) END,
+                     body            = CASE WHEN {_PAGE_CHANGED} THEN EXCLUDED.body WHEN events.body_lang = 'zh' THEN events.body
                                             ELSE COALESCE(NULLIF(events.body, ''), EXCLUDED.body) END,
-                     body_lang       = CASE WHEN EXCLUDED.processing ? 'web_page' AND EXCLUDED.processing->'web_page'->>'content_sha256' IS DISTINCT FROM events.processing->'web_page'->>'content_sha256' THEN EXCLUDED.body_lang ELSE COALESCE(events.body_lang, EXCLUDED.body_lang) END,
+                     body_lang       = CASE WHEN {_PAGE_CHANGED} THEN EXCLUDED.body_lang ELSE COALESCE(events.body_lang, EXCLUDED.body_lang) END,
                      tags            = EXCLUDED.tags,
                      migration_steps = EXCLUDED.migration_steps,
                      feed_name       = EXCLUDED.feed_name,
@@ -156,9 +159,7 @@ async def upsert_run(day_str: str, daily_summary: str, events: list[dict[str, An
                      authors         = EXCLUDED.authors,
                      categories      = EXCLUDED.categories,
                      arxiv_id        = EXCLUDED.arxiv_id,
-                     processing      = CASE WHEN EXCLUDED.processing ? 'web_page' AND EXCLUDED.processing->'web_page'->>'content_sha256' IS DISTINCT FROM events.processing->'web_page'->>'content_sha256' THEN EXCLUDED.processing WHEN EXCLUDED.processing ? 'web_page' THEN events.processing || EXCLUDED.processing ELSE EXCLUDED.processing || events.processing END""",
-                rows,
-            )
+                     processing      = CASE WHEN {_PAGE_CHANGED} THEN EXCLUDED.processing WHEN EXCLUDED.processing ? 'web_page' THEN events.processing || EXCLUDED.processing ELSE EXCLUDED.processing || events.processing END"""
 
 
 def _to_dt(v) -> datetime:

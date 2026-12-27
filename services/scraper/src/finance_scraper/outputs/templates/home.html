@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Finance Brief · 個人資訊工作台</title>
+<style>
+__PAGE_CSS__</style>
+</head>
+<body>
+<a class="skip-link" href="#main">跳到主要內容</a>
+<div id="mobile-topbar">
+  <span class="title">Finance Brief</span>
+  <button class="hamburger" onclick="toggleSidebar()" aria-label="開啟側欄" aria-expanded="false" aria-controls="sidebar">☰</button>
+</div>
+<div id="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
+<aside id="sidebar" aria-label="來源導覽">
+  <button class="drawer-close" onclick="closeMobileSidebar()" aria-label="關閉側欄">✕</button>
+  <a id="sttWorkspace" data-url="__STT_PUBLIC_URL__" style="display:block;padding:12px;color:var(--green)" href="#">開啟 Voice Notes ↗</a>
+  <div class="brand"><span class="brand-mark" aria-hidden="true">▤</span><div><h1>Finance Brief</h1><p>PERSONAL INTELLIGENCE</p></div></div>
+  <div id="sidebar-scroll">
+    <div class="nav-label">我的資訊庫</div>
+    <button class="bookmarks-toggle-btn" id="bookmarks-toggle-btn" onclick="toggleBookmarksMode()">⭐ 我的收藏</button>
+    <a class="bookmarks-toggle-btn" href="/tracking">今日待讀</a>
+    <a class="bookmarks-toggle-btn reading-source-edit" href="/tracking/sources">閱讀來源編輯</a>
+    <nav id="daily-sidebar" aria-label="資訊來源"><div id="feed-list"></div></nav>
+    <div id="collections-sidebar" style="display:none">
+      <div id="collection-list"></div>
+      <div class="collection-section-label" id="collection-month-label">月份</div>
+      <div id="collection-month-list"></div>
+    </div>
+  </div>
+  <div id="sidebar-footer">
+    <details><summary>服務與連線</summary>
+      <button class="llm-test-btn" id="llm-test-btn" onclick="testLlm()">檢查 AI 連線</button>
+      <div id="llm-test-detail" role="status"></div>
+    </details>
+    <p class="sidebar-note">蒐集、閱讀，留下值得回看的觀點。</p>
+  </div>
+</aside>
+<main id="main" tabindex="-1">
+  <header class="workspace-bar">
+    <div><div class="workspace-title">個人資訊工作台</div><div id="workspace-date" class="workspace-date"></div></div>
+    <div class="workspace-actions">
+      <button class="quiet-btn" onclick="refreshWorkspace(this)" aria-label="重新整理內容">↻ 重新整理</button>
+      <button class="run-today-btn" id="run-today-btn" onclick="runToday()">＋ 蒐集今天</button>
+    </div>
+  </header>
+  <button id="pipeline-status" onclick="toggleProgressPanel()" aria-live="polite" aria-controls="pipeline-progress"></button>
+  <div id="pipeline-progress" hidden></div>
+  <section id="daily-view" aria-label="資訊日報">
+    <div id="feed-header"></div>
+    <div class="library-toolbar">
+      <label class="search-box"><span aria-hidden="true">⌕</span><input id="feed-search" type="search" placeholder="搜尋標題、來源或內容…" aria-label="搜尋目前來源" oninput="searchQuery=this.value;renderFeedView()"></label>
+      <div class="filter-tabs" role="group" aria-label="處理狀態篩選">
+        <button data-filter="all" aria-pressed="true" onclick="setContentFilter('all')">全部內容</button>
+        <button data-filter="pending" aria-pressed="false" onclick="setContentFilter('pending')">待處理</button>
+        <button data-filter="ready" aria-pressed="false" onclick="setContentFilter('ready')">已有摘要</button>
+      </div>
+    </div>
+    <label style="display:block;margin-bottom:14px;color:var(--muted)">閱讀篩選 <select id="reading-filter" aria-label="閱讀篩選" onchange="readingFilter=this.value;renderFeedView()"><option value="all">全部（不含隱藏）</option><option value="unread">未讀</option><option value="read">已讀</option><option value="later">稍後閱讀</option><option value="hidden">已隱藏</option></select></label>
+    <p id="reading-status" role="status" style="font-size:12px;color:var(--muted)"></p><div id="result-caption" role="status"></div>
+    <div id="feed-content" aria-busy="true"><div class="empty">正在載入你的資訊庫…</div></div>
+  </section>
+  <section id="collection-view" style="display:none" aria-label="我的收藏">
+    <div id="collection-header"><div><p class="eyebrow">SAVED FOR LATER</p><h2 id="collection-title"></h2><div id="collection-subtitle" class="sub"></div></div></div>
+    <div id="collection-actions"></div>
+    <div id="collection-status"></div>
+    <div id="collection-content"></div>
+  </section>
+</main>
+<dialog id="event-category-dialog" aria-labelledby="event-category-title">
+  <form id="event-category-form">
+    <h2 id="event-category-title">移動文章</h2>
+    <label>閱讀分類<select id="event-category-select"></select></label>
+    <div role="alert" id="event-category-error" hidden></div>
+    <button class="quiet-btn" type="button" id="event-category-cancel">取消</button>
+    <button class="quiet-btn" type="submit" id="event-category-save">儲存</button>
+  </form>
+</dialog>
+<div id="toast" role="status" hidden></div>
+
+<script>
+__PAGE_JS__</script>
+</body>
+</html>

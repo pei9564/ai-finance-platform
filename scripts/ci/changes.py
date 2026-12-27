@@ -1,4 +1,5 @@
 """Choose image build contexts from the PR diff or the entire pushed range."""
+from collections.abc import Sequence
 import json
 import os
 import subprocess
@@ -9,32 +10,36 @@ SERVICES = {
 }
 
 
-def plan(paths, full=False):
-    # Routing and promotion tools do not change image contents.
-    shared = full or any(p.startswith(("shared/", ".github/workflows/build-image.yml"))
-                         for p in paths)
+BUILD_ALL_PREFIXES = ("shared/", ".github/workflows/build-image.yml")
+E2E_PREFIXES = ("e2e/", ".github/workflows/e2e.yml")
+
+
+def plan(paths: Sequence[str], full: bool = False) -> tuple[list[dict[str, str]], bool]:
+    build_all = full or any(path.startswith(BUILD_ALL_PREFIXES) for path in paths)
+    code_paths = [path for path in paths if not path.endswith(".md")]
     images = [
         {"service": service, "image": image}
         for service, image in SERVICES.items()
-        if shared or any(p.startswith(f"services/{service}/") and not p.endswith(".md")
-                         for p in paths)
+        if build_all or any(path.startswith(f"services/{service}/") for path in code_paths)
     ]
-    if images or any(p.startswith("database/") and not p.endswith(".md") for p in paths):
+    # Every application release must include a compatible schema image.
+    if images or any(path.startswith("database/") for path in code_paths):
         images.append({"service": "database", "image": "ai-finance-platform/database"})
-    e2e = bool(images) or any(p.startswith(("e2e/", ".github/workflows/e2e.yml")) for p in paths)
-    return images, e2e
+    return images, bool(images) or any(path.startswith(E2E_PREFIXES) for path in paths)
 
 
-def main():
+def _changed_paths(base: str) -> list[str]:
+    # Include both sides of moves, even when a filename contains a newline.
+    diff = subprocess.check_output([
+        "git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--",
+    ])
+    return os.fsdecode(diff).split("\0")
+
+
+def main() -> None:
     base = os.getenv("BASE_SHA", "")
     full = not base.strip("0") or os.getenv("GITHUB_REF_TYPE") == "tag"
-    paths = []
-    if not full:
-        # HEAD is the tested merge result on PRs. Include both sides of moves.
-        diff = subprocess.check_output(["git", "diff", "--name-only", "--no-renames",
-                                        "-z", base, "HEAD", "--"])
-        paths = os.fsdecode(diff).split("\0")
-    images, e2e = plan(paths, full)
+    images, e2e = plan([] if full else _changed_paths(base), full)
     print("images=" + json.dumps(images))
     print("e2e=" + json.dumps(e2e))
 

@@ -31,17 +31,22 @@ def inspect_schema(conn):
     return None
 
 
-if context.is_offline_mode() or not all(os.getenv(k) for k in ("PGHOST", "PGDATABASE", "PGUSER")):
-    raise RuntimeError("Online migrations require PGHOST, PGDATABASE and PGUSER")
+def validate_invocation():
+    if context.is_offline_mode() or not all(os.getenv(k) for k in ("PGHOST", "PGDATABASE", "PGUSER")):
+        raise RuntimeError("Online migrations require PGHOST, PGDATABASE and PGUSER")
 
-if getattr(getattr(context.config.cmd_opts, "cmd", [None])[0], "__name__", "") == "stamp":
-    raise RuntimeError("Do not stamp; use upgrade head")
+    if getattr(getattr(context.config.cmd_opts, "cmd", [None])[0], "__name__", "") == "stamp":
+        raise RuntimeError("Do not stamp; use upgrade head")
 
-with create_engine("postgresql+psycopg://", hide_parameters=True).begin() as conn:
+
+def lock_schema(conn):
     conn.exec_driver_sql("SET LOCAL search_path = public, pg_catalog")
     conn.exec_driver_sql("SET LOCAL lock_timeout = '5s'")
     if not conn.exec_driver_sql(f"SELECT pg_try_advisory_xact_lock({LOCK})").scalar_one():
         raise RuntimeError("Another migration is running")
+
+
+def migrate(conn):
     context.configure(connection=conn, version_table_schema="public")
     migration = context.get_context()
     current = migration.get_current_revision()
@@ -54,3 +59,9 @@ with create_engine("postgresql+psycopg://", hide_parameters=True).begin() as con
     if final and inspect_schema(conn) != final:
         raise RuntimeError("Schema validation failed; rolling back")
     print(f"Schema {initial or 'empty'}, Alembic {current} -> {final}")
+
+
+validate_invocation()
+with create_engine("postgresql+psycopg://", hide_parameters=True).begin() as connection:
+    lock_schema(connection)
+    migrate(connection)

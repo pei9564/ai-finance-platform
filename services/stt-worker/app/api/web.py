@@ -41,7 +41,11 @@ class WebUI:
 
     def __init__(self, settings: Settings):
         self._settings = settings
-        self._template = _TEMPLATE_PATH.read_text(encoding="utf-8")
+        self._template = (
+            _TEMPLATE_PATH.read_text(encoding="utf-8")
+            .replace("__PAGE_CSS__", _TEMPLATE_PATH.with_suffix(".css").read_text(encoding="utf-8"))
+            .replace("__PAGE_JS__", _TEMPLATE_PATH.with_suffix(".js").read_text(encoding="utf-8"))
+        )
 
     def render_index(self) -> str:
         s = self._settings

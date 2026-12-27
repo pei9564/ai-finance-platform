@@ -217,3 +217,26 @@ async def test_feedback_preview_confirmation_conflicts_and_group_undo(monkeypatc
             ).status_code == 409
     finally:
         await db.close_pool()
+
+
+def test_daily_rows_keep_first_occurrence_and_original_position():
+    rows = daily._event_rows(NOW.date(), [event("a"), event("a", "duplicate"), event("b")])
+    assert [(row[0], row[2]) for row in rows] == [("a", 0), ("b", 2)]
+    assert rows[0][7] == event("a")["title"]
+
+
+@pytest.mark.parametrize("failed,updated,error", [(1, 1, None), (2, 0, "翻譯失敗:2/2(查 server log)")])
+async def test_day_operation_reports_only_total_failure(monkeypatch, failed, updated, error):
+    from types import SimpleNamespace
+
+    async def load():
+        return None, SimpleNamespace(ai=None)
+
+    async def operation(llm, ai, progress):
+        progress["done"] = 2
+        return {"failed": failed, "updated": updated, "total": 2}
+
+    monkeypatch.setattr(server, "_run_state", {"running": True})
+    monkeypatch.setattr(server, "_load_llm", load)
+    await server._run_day_operation(operation, "翻譯", "translate-day")
+    assert server._run_state == {"running": False, "progress": {"done": 2}, "error": error}

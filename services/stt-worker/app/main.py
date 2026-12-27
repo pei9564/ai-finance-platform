@@ -60,20 +60,48 @@ def create_app(
     observer = Observability('stt')
     settings = settings or load_settings()
 
-    # 只在「兩個 repo 都沒被注入」時才開 PG pool;測試路徑完全不碰 PG。
-    pool: ConnectionPool | None = None
-    if job_repository is None or transcript_repository is None:
-        pool = ConnectionPool(
-            settings.db_url, min_size=1, max_size=4, timeout=3,
-            kwargs={"connect_timeout": 3, "options": "-c statement_timeout=3000"},
-            open=False,
-        )
+    pool, job_repository, transcript_repository = _repositories(
+        settings, job_repository, transcript_repository
+    )
+    container = _build_container(
+        settings, job_repository, transcript_repository, transcriber, observer, notes_client
+    )
+    app = FastAPI(
+        title="STT Service",
+        version="2.0.0",
+        description=_DESCRIPTION,
+        lifespan=_lifespan(container, pool, observer, run_worker),
+    )
+    _register_limits(app, settings)
+    _register_diagnostics(app, container, observer)
+    app.state.container = container
+    app.include_router(router)
+    return app
+
+
+def _repositories(
+    settings: Settings, job_repository: JobRepository | None,
+    transcript_repository: TranscriptRepository | None,
+) -> tuple[ConnectionPool | None, JobRepository, TranscriptRepository]:
+    if job_repository is not None and transcript_repository is not None:
+        return None, job_repository, transcript_repository
+    pool = ConnectionPool(
+        settings.db_url, min_size=1, max_size=4, timeout=3,
+        kwargs={"connect_timeout": 3, "options": "-c statement_timeout=3000"},
+        open=False,
+    )
 
     if job_repository is None:
-        job_repository = PostgresJobRepository(pool)  # type: ignore[arg-type]
+        job_repository = PostgresJobRepository(pool)
     if transcript_repository is None:
-        transcript_repository = PostgresTranscriptRepository(pool)  # type: ignore[arg-type]
+        transcript_repository = PostgresTranscriptRepository(pool)
+    return pool, job_repository, transcript_repository
 
+
+def _build_container(
+    settings: Settings, job_repository: JobRepository, transcript_repository: TranscriptRepository,
+    transcriber: Transcriber | None, observer: Observability, notes_client,
+) -> Container:
     job_service = JobService(job_repository, jobs_window_hours=settings.jobs_window_hours,
                              max_pending_jobs=settings.max_pending_jobs,
                              profile=f"{settings.model}|{settings.compute_type}|{settings.language}|{settings.batch_size}",
@@ -104,7 +132,7 @@ def create_app(
 
     from app.services.notes import NotesService
     notes = NotesService(job_service, settings, notes_client)
-    container = Container(
+    return Container(
         settings=settings,
         web_ui=WebUI(settings),
         job_service=job_service,
@@ -113,6 +141,23 @@ def create_app(
         transcripts=transcript_repository,
         notes=notes,
     )
+
+
+async def _monitor(container: Container, observer: Observability, run_worker: bool) -> None:
+    while True:
+        await asyncio.sleep(60)
+        observer.disk(os.getenv('UPLOAD_DIR', '/data/uploads'))
+        observer.disk('/tmp')
+        if run_worker and not container.worker.is_alive:
+            observer.alert('worker_unavailable')
+        try:
+            await asyncio.to_thread(container.job_service.get, '__monitor__')
+        except Exception:
+            observer.alert('database_unavailable')
+
+
+def _lifespan(container: Container, pool: ConnectionPool | None, observer: Observability, run_worker: bool):
+    worker, notes = container.worker, container.notes
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -126,21 +171,10 @@ def create_app(
                 pool.close()
                 raise
         observer.start()
-        job_service.recover_interrupted()
+        container.job_service.recover_interrupted()
         if run_worker:
             worker.start()
-        async def monitor():
-            while True:
-                await asyncio.sleep(60)
-                observer.disk(os.getenv('UPLOAD_DIR', '/data/uploads'))
-                observer.disk('/tmp')
-                if run_worker and not worker.is_alive:
-                    observer.alert('worker_unavailable')
-                try:
-                    await asyncio.to_thread(job_service.get, '__monitor__')
-                except Exception:
-                    observer.alert('database_unavailable')
-        monitor_task = asyncio.create_task(monitor())
+        monitor_task = asyncio.create_task(_monitor(container, observer, run_worker))
         yield
         monitor_task.cancel()
         try:
@@ -158,12 +192,13 @@ def create_app(
             # daemon thread 隨 process 終止；未完成任務由下一次啟動恢復。
             log.warning("worker still running at shutdown; leaving pool open until process exit")
 
-    app = FastAPI(
-        title="STT Service",
-        version="2.0.0",
-        description=_DESCRIPTION,
-        lifespan=lifespan,
-    )
+    return lifespan
+
+
+def _register_limits(app: FastAPI, settings: Settings) -> None:
+    # Allow room for multipart headers in addition to the file itself.
+    body_limit = settings.max_upload_bytes + 1024 * 1024
+
     @app.exception_handler(QueueFullError)
     async def full_queue(request: Request, exc: QueueFullError):
         return JSONResponse(status_code=429, content={'detail': str(exc)}, headers={'Retry-After': '30'})
@@ -173,14 +208,18 @@ def create_app(
         length = request.headers.get('content-length')
         if length:
             try:
-                if int(length) > settings.max_upload_bytes + 1024 * 1024:
+                if int(length) > body_limit:
                     return JSONResponse(status_code=413, content={'detail': '上傳超過大小限制'})
             except ValueError:
                 return JSONResponse(status_code=400, content={'detail': '無效的 Content-Length'})
         return await call_next(request)
 
     from app.infrastructure.limits import BodyLimitMiddleware
-    app.add_middleware(BodyLimitMiddleware, max_bytes=settings.max_upload_bytes + 1024 * 1024)
+    app.add_middleware(BodyLimitMiddleware, max_bytes=body_limit)
+
+
+def _register_diagnostics(app: FastAPI, container: Container, observer: Observability) -> None:
+    job_service, worker = container.job_service, container.worker
     app.state.observer = observer
     observer.attach(app)
     from fastapi.responses import Response
@@ -200,7 +239,3 @@ def create_app(
         return {'worker_up': healthy, 'queued_jobs': job_service.queue_size,
                 'uploads_disk': observer.disk(os.getenv('UPLOAD_DIR', '/data/uploads')),
                 'temporary_disk': observer.disk('/tmp'), 'notifications_enabled': bool(observer.webhook)}
-
-    app.state.container = container
-    app.include_router(router)
-    return app

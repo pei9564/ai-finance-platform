@@ -213,139 +213,151 @@ def interest_matches(event, interests):
     return result
 
 
+def _rank_key(event):
+    return -event["rank"], -event["created_at"].timestamp(), event["uid"]
+
+
+def _candidate(event, sources, prefs, view, group, projects, now):
+    state = decode(event.get("state"))
+    if (
+        state.get("hidden")
+        or (view != "later" and state.get("read"))
+        or (view == "today" and state.get("later"))
+    ):
+        return None
+    if view != "later" and not projects and event["source"] in ("release", "paper"):
+        return None
+    interests = interest_matches(event, prefs.get("interests", []))
+    if view == "today" and prefs.get("interests") and not interests:
+        return None
+    matches = match_sources(event, sources)
+    active = [r for r in matches if r["enabled"]]
+    if view == "today" and matches and not active:
+        return None
+    if group and not any(r.get("group") == group for r in matches):
+        return None
+    return _score(event, prefs, matches, active, interests, now)
+
+
+def _score(event, prefs, matches, active, interests, now):
+    text = normalized(event["title"] + "\n" + plain(event.get("body")))
+    topics = [t for t in prefs.get("topics", []) if normalized(t) in text]
+    muted = [t for t in prefs.get("muted_topics", []) if normalized(t) in text]
+    pinned = any(r.get("pinned") for r in active)
+    age = max(0, (now - event["created_at"]).total_seconds() / 86400)
+    event = {
+        **event,
+        "subscriptions": matches,
+        "topics": topics,
+        "muted": muted,
+        "interests": interests,
+    }
+    event["rank"] = (
+        max(0, 7 - age)
+        + (4 if pinned else 0)
+        + min(8, 4 * len(interests))
+        + min(6, 3 * len(topics))
+        - (10 if muted else 0)
+    )
+    event["reasons"] = ([f"你關注「{topics[0]}」"] if topics else []) + (
+        ["置頂來源"] if pinned else []
+    )
+    event["reasons"] = [
+        f'符合「{i["name"]}」：{i["keywords"][0]}' for i in interests[:2]
+    ] + event["reasons"]
+    if not event["reasons"]:
+        event["reasons"] = ["最近更新"]
+    if muted:
+        event["reasons"].append("已依偏好降低優先度")
+    return event
+
+
+_DAILY_LIMIT = 10
+_FIRST_PASS_PER_SOURCE = 2
+
+
+def _daily_groups(groups):
+    # Prefer breadth first, then fill remaining places if the library is small.
+    chosen, remaining, count = [], [], Counter()
+    for reports in groups:
+        row = reports[0]
+        key = (
+            row["subscriptions"][0]["id"]
+            if row["subscriptions"]
+            else row.get("feed_name") or row["source"]
+        )
+        if len(chosen) < _DAILY_LIMIT and count[key] < _FIRST_PASS_PER_SOURCE:
+            chosen.append(reports)
+            count[key] += 1
+        else:
+            remaining.append(reports)
+    groups = chosen + remaining[: max(0, _DAILY_LIMIT - len(chosen))]
+    return sorted(groups, key=lambda reports: _rank_key(reports[0]))
+
+
+def _reading_plan(report):
+    return dict(
+        uid=report["uid"],
+        title=report["title"],
+        **{key: decode(report.get("state")).get(key) for key in (
+            "note", "week_of", "saved_at", "reviewed_at", "plan_revision", "read", "later",
+        )},
+    )
+
+
+def _card(reports):
+    first = reports[0]
+    summary, label = excerpt(first)
+    reasons = first["reasons"] + (
+        [f"合併 {len(reports)} 篇相近報導"] if len(reports) > 1 else []
+    )
+    return dict(
+        uid=first["uid"],
+        uids=[r["uid"] for r in reports],
+        title=first["title"],
+        excerpt=summary,
+        excerpt_label=label,
+        created_at=first["created_at"].isoformat(),
+        reasons=reasons,
+        interests=first["interests"],
+        groups=sorted(
+            {
+                r.get("group")
+                for report in reports
+                for r in report["subscriptions"]
+                if r.get("group")
+            }
+        ),
+        sources=list(
+            {
+                r["id"]: {"id": r["id"], "name": r["name"], "revision": r["revision"]}
+                for report in reports
+                for r in report["subscriptions"]
+            }.values()
+        ),
+        feed_name=first.get("feed_name") or first.get("repo") or first["source"],
+        reports=[
+            {
+                "uid": r["uid"],
+                "title": r["title"],
+                "url": r["url"],
+                "feed_name": r.get("feed_name") or r["source"],
+            }
+            for r in reports
+        ],
+        later=bool(decode(first.get("state")).get("later")),
+        plans=[_reading_plan(report) for report in reports],
+    )
+
+
 def build_briefing(events, sources, prefs, *, view="today", group="", projects=False, now=None):
     now = now or datetime.now(UTC)
     scored = []
     for event in events:
-        state = decode(event.get("state"))
-        if (
-            state.get("hidden")
-            or (view != "later" and state.get("read"))
-            or (view == "today" and state.get("later"))
-        ):
-            continue
-        if view != "later" and not projects and event["source"] in ("release", "paper"):
-            continue
-        interests = interest_matches(event, prefs.get("interests", []))
-        if view == "today" and prefs.get("interests") and not interests:
-            continue
-        matches = match_sources(event, sources)
-        active = [r for r in matches if r["enabled"]]
-        if view == "today" and matches and not active:
-            continue
-        if group and not any(r.get("group") == group for r in matches):
-            continue
-        text = normalized(event["title"] + "\n" + plain(event.get("body")))
-        topics = [t for t in prefs.get("topics", []) if normalized(t) in text]
-        muted = [t for t in prefs.get("muted_topics", []) if normalized(t) in text]
-        pinned = any(r.get("pinned") for r in active)
-        age = max(0, (now - event["created_at"]).total_seconds() / 86400)
-        event = {
-            **event,
-            "subscriptions": matches,
-            "topics": topics,
-            "muted": muted,
-            "interests": interests,
-        }
-        event["rank"] = (
-            max(0, 7 - age)
-            + (4 if pinned else 0)
-            + min(8, 4 * len(interests))
-            + min(6, 3 * len(topics))
-            - (10 if muted else 0)
-        )
-        event["reasons"] = ([f"你關注「{topics[0]}」"] if topics else []) + (
-            ["置頂來源"] if pinned else []
-        )
-        event["reasons"] = [
-            f'符合「{i["name"]}」：{i["keywords"][0]}' for i in interests[:2]
-        ] + event["reasons"]
-        if not event["reasons"]:
-            event["reasons"] = ["最近更新"]
-        if muted:
-            event["reasons"].append("已依偏好降低優先度")
-        scored.append(event)
-    scored.sort(key=lambda e: (-e["rank"], -e["created_at"].timestamp(), e["uid"]))
-    groups = group_reports(scored)
+        candidate = _candidate(event, sources, prefs, view, group, projects, now)
+        if candidate is not None:
+            scored.append(candidate)
+    groups = group_reports(sorted(scored, key=_rank_key))
     if view == "today":
-        # Prefer breadth first, then fill remaining places if the library is small.
-        chosen, remaining, count = [], [], Counter()
-        for reports in groups:
-            row = reports[0]
-            key = (
-                row["subscriptions"][0]["id"]
-                if row["subscriptions"]
-                else row.get("feed_name") or row["source"]
-            )
-            if len(chosen) < 10 and count[key] < 2:
-                chosen.append(reports)
-                count[key] += 1
-            else:
-                remaining.append(reports)
-        groups = chosen + remaining[: max(0, 10 - len(chosen))]
-        groups.sort(key=lambda g: (-g[0]["rank"], -g[0]["created_at"].timestamp(), g[0]["uid"]))
-    cards = []
-    for reports in groups:
-        first = reports[0]
-        summary, label = excerpt(first)
-        reasons = first["reasons"] + (
-            [f"合併 {len(reports)} 篇相近報導"] if len(reports) > 1 else []
-        )
-        cards.append(
-            dict(
-                uid=first["uid"],
-                uids=[r["uid"] for r in reports],
-                title=first["title"],
-                excerpt=summary,
-                excerpt_label=label,
-                created_at=first["created_at"].isoformat(),
-                reasons=reasons,
-                interests=first["interests"],
-                groups=sorted(
-                    {
-                        r.get("group")
-                        for report in reports
-                        for r in report["subscriptions"]
-                        if r.get("group")
-                    }
-                ),
-                sources=list(
-                    {
-                        r["id"]: {"id": r["id"], "name": r["name"], "revision": r["revision"]}
-                        for report in reports
-                        for r in report["subscriptions"]
-                    }.values()
-                ),
-                feed_name=first.get("feed_name") or first.get("repo") or first["source"],
-                reports=[
-                    {
-                        "uid": r["uid"],
-                        "title": r["title"],
-                        "url": r["url"],
-                        "feed_name": r.get("feed_name") or r["source"],
-                    }
-                    for r in reports
-                ],
-                later=bool(decode(first.get("state")).get("later")),
-                plans=[
-                    dict(
-                        uid=r["uid"],
-                        title=r["title"],
-                        **{
-                            k: decode(r.get("state")).get(k)
-                            for k in (
-                                "note",
-                                "week_of",
-                                "saved_at",
-                                "reviewed_at",
-                                "plan_revision",
-                                "read",
-                                "later",
-                            )
-                        },
-                    )
-                    for r in reports
-                ],
-            )
-        )
-    return cards
+        groups = _daily_groups(groups)
+    return [_card(reports) for reports in groups]
