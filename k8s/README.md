@@ -4,13 +4,24 @@
 [基礎設施依賴表](requirements.yaml)。管理端需 Git、Make、Python 3.11+、
 PyYAML、kubectl 與 Flux CLI。從 repo 根目錄操作。使用獨立 kubeconfig 時先設定
 `export KUBECONFIG=/absolute/path` 並選定 context。Make 另接受 KUBE_CONFIG、KUBE_CONTEXT。
-若在 ASUS 使用 `export KUBECTL='sudo k3s kubectl'`，下方獨立 kubectl 也要換成 sudo k3s kubectl。
+若在 K3s 主機 使用 `export KUBECTL='sudo k3s kubectl'`，下方獨立 kubectl 也要換成 sudo k3s kubectl。
 
-## 前置設定
+## 已有叢集
+
+先執行 `make k8s-target` 確認 context，再用 `make flux-status` 和 `make k8s-verify` 查看部署。從 [Headlamp](helm/README.md#登入-dashboard) 的 Nodes 查看節點。
+
+| 角色 | 工作負載 | 限制 |
+|---|---|---|
+| GPU 控制平面 | STT、PostgreSQL、Redis | NVIDIA runtime 與本機 PVC，單機部署時也執行 Scraper |
+| 選配 CPU worker | Scraper | 需標籤、污點與 [Flux 補丁](gitops/README.md#選配第二節點)，重建叢集後需重設 |
+
+## 首次部署
+
+### 1. 確認 GPU 與建立命名空間
 
 GPU 機需 NVIDIA Driver、Container Toolkit、nvidia runtime 和 Device Plugin。
 先安裝 runtime 再啟動 K3s，確認能看到 RuntimeClass nvidia 和一張可排程 GPU。
-ASUS 使用 v0.17.0。新節點可標記 finance.node/role=gpu 後檢視 make k8s-gpu-render。
+實測環境使用 v0.17.0。新節點可標記 finance.node/role=gpu 後檢視 [Device Plugin 安裝條件](addons/nvidia-device-plugin/README.md)。
 make k8s-gpu-install 是尚未實機驗收的 v0.20.1，請勿直接覆蓋現有版本。
 doctor 會對候選版本回報差異，驗收後才更新基準。
 
@@ -18,6 +29,11 @@ doctor 會對候選版本回報差異，驗收後才更新基準。
 make k8s-target
 make doctor ROLE=gpu PHASE=pre
 make k8s-init
+```
+
+### 2. 建立應用與映像拉取憑證
+
+```sh
 umask 077
 cp -n k8s/secrets.yaml.example k8s/secrets.yaml
 # 編輯 POSTGRES_USER、POSTGRES_PASSWORD、POSTGRES_DB、GITHUB_TOKEN、VLLM_API_KEY
@@ -35,12 +51,22 @@ cfg = json.dumps({'auths': {'ghcr.io': {'auth': auth}}})
 print(json.dumps(dict(apiVersion='v1', kind='Secret', metadata={'name':'ghcr-cred'},
                       type='kubernetes.io/dockerconfigjson', stringData={'.dockerconfigjson':cfg})))
 PY
+```
+
+### 3. 初始化資料服務並啟用 Flux
+
+```sh
 make k8s-bootstrap
 kubectl -n finance rollout status statefulset/postgres
 make k8s-doctor
 make flux-install
 make flux-check
 make flux-preview
+```
+
+核對預覽的來源版本、映像與目標後再啟用同步。
+
+```sh
 make flux-enable
 make doctor ROLE=gpu PHASE=post
 ```
