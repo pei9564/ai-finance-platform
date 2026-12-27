@@ -30,7 +30,7 @@ from finance_scraper.services.briefing_api import router as briefing_router
 from finance_scraper.services.config_service import effective_config
 from finance_scraper.services.reading_categories_api import router as categories_router
 from finance_scraper.services.tracking_api import router as tracking_router
-from finance_scraper.outputs.site_generator import DATA_URL_PREFIX, SOURCE_LABELS, build_html
+from finance_scraper.outputs.site_generator import DATA_URL_PREFIX, SOURCE_LABELS, build_html, load_page
 from finance_scraper.storage import bookmarks, close_pool, daily, digests, get_pool, init_schema, releases as releases_store, trending
 
 logger = logging.getLogger(__name__)
@@ -202,14 +202,12 @@ async def workspace_styles():
 
 @app.get("/tracking/sources", response_class=HTMLResponse)
 async def tracking_page():
-    path = Path(__file__).parent / 'outputs/templates/tracking.html'
-    return HTMLResponse(path.read_text(encoding='utf-8'), headers={'Cache-Control': 'no-cache'})
+    return HTMLResponse(load_page("tracking"), headers={"Cache-Control": "no-cache"})
 
 
 @app.get('/tracking', response_class=HTMLResponse)
 async def briefing_page():
-    path = Path(__file__).parent / 'outputs/templates/briefing.html'
-    return HTMLResponse(path.read_text(encoding='utf-8'), headers={'Cache-Control':'no-cache'})
+    return HTMLResponse(load_page("briefing"), headers={"Cache-Control": "no-cache"})
 
 
 # ── API routers─────────────────────────────────────────────
