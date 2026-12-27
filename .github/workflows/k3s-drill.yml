@@ -5,6 +5,8 @@ on:
     paths:
       - .github/workflows/k3s-drill.yml
       - scripts/lifecycle.py
+      - scripts/helm_infra.py
+      - k8s/helm/**
       - tests/drill_flux_history.py
       - infra/requirements.yaml
 permissions:
@@ -73,6 +75,26 @@ jobs:
           if systemctl is-active docker.service; then exit 1; fi
       - name: Reconcile current, previous and restored digests without starting applications
         run: python3 tests/drill_flux_history.py
+      - name: Add Helm support without replacing Flux and test Headlamp
+        run: |
+          set -euo pipefail
+          make helm-install
+          make helm-install
+          make helm-check
+          if make helm-headlamp; then exit 1; fi
+          kubectl -n finance scale deployment/finance-headlamp --replicas=0
+          kubectl -n finance rollout status deploy/finance-headlamp --timeout=90s
+          for addon in gpu monitoring headlamp; do kubectl apply -k k8s/helm/$addon --dry-run=server; done
+          kubectl apply -k k8s/helm/headlamp
+          kubectl -n flux-system wait --for=condition=Ready helmrelease/infra-headlamp --timeout=240s
+          kubectl -n finance rollout status deployment/infra-headlamp --timeout=90s
+          viewer=system:serviceaccount:finance:dashboard-viewer
+          kubectl get nodes --as="$viewer" -o name | grep node/
+          kubectl -n finance get deployments --as="$viewer" -o name | grep infra-headlamp
+          for verb in 'get secrets' 'create pods' 'get pods/log'; do
+            test "$(kubectl -n finance auth can-i $verb --as="$viewer" || true)" = no
+          done
+          make helm-status
       - if: failure()
         run: |
           kubectl get pods -A

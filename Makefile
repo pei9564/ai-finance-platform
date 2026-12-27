@@ -30,6 +30,9 @@ help:
 	  'make flux-suspend / flux-resume     Pause or resume apps and schema' \
 	  'make k8s-target            Show context/API server (KUBE_CONFIG=/path supported)' \
 	  'make doctor PHASE=pre ROLE=gpu  Check versions (post after GitOps)' \
+	  'make helm-install / helm-check  Add or verify Flux Helm support' \
+	  'make helm-status                Show infrastructure releases' \
+	  'make helm-{headlamp,monitoring,gpu}  Opt in separately after migration review' \
 	  'make flux-install / flux-check  Install once per cluster and inspect RBAC' \
 	  'make flux-preview / flux-enable Review then activate schema and services' \
 	  'make k8s-doctor            Check nodes, GPU, Secrets and storage (read-only)' \
@@ -52,6 +55,7 @@ k8s-render:
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(K8S_DIR)"
 
 k8s-check:
+	@set -e; for d in headlamp monitoring gpu; do KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/helm/$$d" >/dev/null; done
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/optional/monitor" >/dev/null
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/optional/headlamp" >/dev/null
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/overlays/homelab" > /dev/null
@@ -146,3 +150,10 @@ doctor: k8s-target
 
 flux-install flux-check flux-preview flux-enable: k8s-target
 	@$(PYTHON) "$(ROOT)/scripts/lifecycle.py" $(CLUSTER_ARGS) $(patsubst flux-%,%,$@)
+
+.PHONY: helm-install helm-check helm-headlamp helm-monitoring helm-gpu helm-status
+helm-install helm-check helm-headlamp helm-monitoring helm-gpu: k8s-target
+	@$(PYTHON) "$(ROOT)/scripts/helm_infra.py" $(CLUSTER_ARGS) $(patsubst helm-%,%,$@)
+
+helm-status: k8s-target
+	@$(FLUX_K) get $(SRC),$(KS),helmrepositories.source.toolkit.fluxcd.io,helmreleases.helm.toolkit.fluxcd.io

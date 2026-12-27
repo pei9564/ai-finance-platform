@@ -1,0 +1,10 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: finance-infra
+  namespace: flux-system
+spec:
+  interval: 5m
+  url: https://github.com/pei9564/ai-finance-platform
+  ref:
+    branch: main
