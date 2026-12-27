@@ -10,6 +10,12 @@ from app.config import Settings
 
 _TEMPLATE_PATH = pathlib.Path(__file__).parent / "templates" / "index.html"
 
+# All sections share the original page scope. Initialization runs last.
+_SCRIPT_PARTS = (
+    "submission", "progress", "jobs", "transcript",
+    "workspace", "notes", "library", "citations",
+)
+
 _LANG_OPTS = (
     '<option value="">自動偵測</option>'
     '<option value="zh" selected>中文 zh</option>'
@@ -41,10 +47,14 @@ class WebUI:
 
     def __init__(self, settings: Settings):
         self._settings = settings
+        script = "".join(
+            (_TEMPLATE_PATH.parent / "index" / f"{part}.js").read_text(encoding="utf-8")
+            for part in _SCRIPT_PARTS
+        )
         self._template = (
             _TEMPLATE_PATH.read_text(encoding="utf-8")
             .replace("__PAGE_CSS__", _TEMPLATE_PATH.with_suffix(".css").read_text(encoding="utf-8"))
-            .replace("__PAGE_JS__", _TEMPLATE_PATH.with_suffix(".js").read_text(encoding="utf-8"))
+            .replace("__PAGE_JS__", script)
         )
 
     def render_index(self) -> str:
