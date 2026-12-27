@@ -90,6 +90,9 @@ class PromotionRemoteTests(unittest.TestCase):
         git("config", "user.name", "tester")
         git("config", "user.email", "test@example.org")
         self.files = Path("artifacts")
+        Path("database/migrations").mkdir(parents=True)
+        Path("database/migrations/test.sql").touch()
+        git("add", "database")
         self.first = self.advance()
         self.publish("a", "scraper", "stt-worker")
         self.initial = self.tip()
@@ -162,3 +165,29 @@ class PromotionRemoteTests(unittest.TestCase):
         self.assertEqual(len(attempts), 2)
         self.assertEqual(self.state()["stt-worker"]["source"], other)
         self.assertEqual(self.state()["scraper"]["source"], latest)
+
+    def test_rollback_preview_apply_and_recovery(self):
+        from unittest.mock import patch
+        from scripts import rollback_homelab as rb
+        self.advance()
+        self.publish("b", "scraper", "stt-worker")
+        head = self.tip()
+        with patch.object(rb, "BASELINE", self.first):
+            for target in ("HEAD", self.first):
+                with self.assertRaises(ValueError):
+                    rb.rollback(target, head, True)
+            with self.assertRaises(ValueError):
+                rb.rollback(self.initial, self.initial, True)
+            rb.rollback(self.initial, head)
+            self.assertEqual(self.tip(), head)
+            result = rb.rollback(self.initial, head, True)
+            self.assertEqual(self.tip(), result)
+            self.assertEqual(self.git("rev-parse", result + "^"), head)
+            self.assertEqual(self.git("diff", "--name-only", head, result, "--", "migration"), "")
+            self.assertEqual(self.state()["scraper"]["source"], self.first)
+            self.assertEqual(self.state()["stt-worker"]["source"], self.first)
+            with self.assertRaises(ValueError):
+                rb.rollback(self.initial, head, True)
+            newest = self.advance()
+            self.publish("c", "scraper", "stt-worker")
+            self.assertTrue(all(v["source"] == newest for v in self.state().values()))

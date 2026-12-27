@@ -1,0 +1,43 @@
+name: Rollback homelab
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Historical deploy/homelab SHA (40 hex)
+        required: true
+        type: string
+      expected:
+        description: Reviewed current deploy/homelab SHA (40 hex)
+        required: true
+        type: string
+      apply:
+        description: Publish the reviewed rollback commit
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: rollback-homelab
+  cancel-in-progress: false
+jobs:
+  rollback:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: ${{ inputs.apply }}
+      - run: python3 -m pip install PyYAML==6.0.2
+      - name: Validate historical release and preview digests
+        env:
+          TARGET: ${{ inputs.target }}
+          EXPECTED: ${{ inputs.expected }}
+          APPLY: ${{ inputs.apply }}
+        run: |
+          args=()
+          if [[ "$APPLY" == true ]]; then args+=(--apply); fi
+          python3 scripts/rollback_homelab.py "$TARGET" "$EXPECTED" "${args[@]}"

@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/k3s-drill.yml
       - scripts/lifecycle.py
+      - tests/drill_flux_history.py
       - infra/requirements.yaml
 permissions:
   contents: read
@@ -65,6 +66,8 @@ jobs:
           make flux-preview
           test -z "$(kubectl -n finance get deploy stt-ai-worker --ignore-not-found -o name)"
           if systemctl is-active docker.service; then exit 1; fi
+      - name: Reconcile current, previous and restored digests without starting applications
+        run: python3 tests/drill_flux_history.py
       - if: failure()
         run: |
           kubectl get pods -A
