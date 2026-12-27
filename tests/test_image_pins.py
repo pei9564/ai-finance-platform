@@ -1,9 +1,6 @@
-from pathlib import Path
-import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from check_images import validate_images
+from scripts.validation.check_images import validate_images
 
 
 class ImagePinTests(unittest.TestCase):

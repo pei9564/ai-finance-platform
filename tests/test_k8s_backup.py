@@ -1,14 +1,12 @@
 import io
 import json
 from pathlib import Path
-import sys
 import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-import k8s_backup as tool
+import scripts.ops.backup as tool
 
 
 def bundle(directory, name='audio.wav', link=False):

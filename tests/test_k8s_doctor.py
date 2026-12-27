@@ -1,12 +1,10 @@
+import sys
 import contextlib
 import io
-from pathlib import Path
-import sys
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-import k8s_doctor
+import scripts.k8s.doctor as k8s_doctor
 
 
 class FakeKubectl:

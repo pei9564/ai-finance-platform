@@ -20,7 +20,7 @@ def git(*args, **kwargs):
 
 
 def release_resources(state):
-    overlay = Path(__file__).resolve().parents[1] / "k8s/overlays/homelab"
+    overlay = Path(__file__).resolve().parents[2] / "k8s/overlays/homelab"
     rendered = subprocess.check_output(["kubectl", "kustomize", str(overlay)], text=True)
     objects = {(o["kind"], o["metadata"]["name"]): o for o in yaml.safe_load_all(rendered)
                if o and o["metadata"].get("namespace") == "finance"}
@@ -55,7 +55,7 @@ def migration_files(state):
     digest = release["digest"]
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
         raise ValueError("Invalid migration digest")
-    job = yaml.safe_load((Path(__file__).resolve().parents[1] / "k8s/gitops/job.yaml").read_text())
+    job = yaml.safe_load((Path(__file__).resolve().parents[2] / "k8s/gitops/job.yaml").read_text())
     job["metadata"]["name"] += "-" + release["source"][:16]
     pod = job["spec"]["template"]["spec"]
     pod["containers"][0]["image"] = "ghcr.io/pei9564/ai-finance-platform/database@" + digest

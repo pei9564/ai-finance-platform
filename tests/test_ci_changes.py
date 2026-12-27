@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.ci_changes import plan
+from scripts.ci.changes import plan
 
 
 class ChangeRoutingTests(unittest.TestCase):
@@ -11,9 +11,16 @@ class ChangeRoutingTests(unittest.TestCase):
 
     def test_cross_service_and_shared_changes(self):
         for paths in [["services/scraper/src/foo.py", "services/stt-worker/app/foo.py"],
-                      ["scripts/promote_homelab.py"], ["shared/types.py"], [".github/workflows/build-image.yml"]]:
+                      ["shared/types.py"], [".github/workflows/build-image.yml"]]:
             self.assertEqual(plan(paths), plan([], full=True))
         self.assertEqual(len(plan([], full=True)[0]), 3)
+
+    def test_release_tooling_does_not_redeploy_apps(self):
+        paths = [".github/workflows/ci.yml", "scripts/ci/changes.py",
+                 "scripts/ci/promote_homelab.py", "k8s/requirements.yaml"]
+        self.assertEqual(plan(paths), ([], False))
+        service = ["services/scraper/src/foo.py"]
+        self.assertEqual(plan(paths + service), plan(service))
 
     def test_database_only(self):
         self.assertEqual(plan(["database/migrations/env.py"]),

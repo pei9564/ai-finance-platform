@@ -1,7 +1,7 @@
 """Read-only preflight; never prints Secret values or kubeconfig credentials."""
 import argparse
 import sys
-from k8s_common import Kubectl, add_cluster_args
+from scripts.common.kubectl import Kubectl, add_cluster_args
 
 
 def ready(node):

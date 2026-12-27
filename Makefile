@@ -10,7 +10,7 @@ K8S_NAMESPACE := finance
 GPU_ADDON_DIR := $(ROOT)/k8s/addons/nvidia-device-plugin
 K8S_APP ?= finance-scraper-service
 PYTHON ?= python3
-TEST_GUARD := $(PYTHON) "$(ROOT)/scripts/test_capacity.py"
+TEST_GUARD := $(PYTHON) -m scripts.validation.capacity_guard
 BACKUP_DIR ?= $(ROOT)/backups/$(shell date -u +%Y%m%dT%H%M%SZ)
 BACKUP_SOURCE ?=
 RESTORE_REPLACE ?= 0
@@ -48,7 +48,7 @@ e2e-setup:
 	@cd "$(ROOT)/e2e" && npm ci && uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python -r requirements.lock && npx playwright install --with-deps chromium
 
 e2e:
-	@cd "$(ROOT)/e2e" && $(TEST_GUARD) npm test
+	@$(TEST_GUARD) npm --prefix "$(ROOT)/e2e" test
 
 .PHONY: k8s-render k8s-check k8s-target k8s-diff k8s-deploy k8s-status k8s-logs k8s-forward
 k8s-render:
@@ -61,7 +61,7 @@ k8s-check:
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/overlays/cpu" > /dev/null
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/optional/vllm-external" > /dev/null
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(GPU_ADDON_DIR)" > /dev/null
-	@$(PYTHON) "$(ROOT)/scripts/check_images.py" --kubectl "$(KUBECTL)" --root "$(ROOT)"
+	@$(PYTHON) -m scripts.validation.check_images --kubectl "$(KUBECTL)" --root "$(ROOT)"
 	@printf '%s\n' 'Kustomize configurations render successfully (offline check).'
 
 k8s-target:
@@ -84,7 +84,7 @@ k8s-diff: k8s-target
 .PHONY: k8s-bootstrap flux-status flux-reconcile flux-suspend flux-resume
 k8s-deploy: k8s-bootstrap
 k8s-bootstrap: k8s-target
-	@$(PYTHON) "$(ROOT)/scripts/bootstrap.py" $(CLUSTER_ARGS)
+	@$(PYTHON) -m scripts.k8s.bootstrap $(CLUSTER_ARGS)
 
 FLUX_K := $(KUBE) -n flux-system
 KS := kustomizations.kustomize.toolkit.fluxcd.io
@@ -112,7 +112,7 @@ k8s-forward:
 
 .PHONY: k8s-doctor
 k8s-doctor:
-	@$(PYTHON) "$(ROOT)/scripts/k8s_doctor.py" $(CLUSTER_ARGS) --overlay "$(K8S_OVERLAY)"
+	@$(PYTHON) -m scripts.k8s.doctor $(CLUSTER_ARGS) --overlay "$(K8S_OVERLAY)"
 
 .PHONY: k8s-gpu-render k8s-gpu-install
 k8s-gpu-render:
@@ -126,33 +126,33 @@ k8s-gpu-install: k8s-target
 
 .PHONY: k8s-backup k8s-restore
 k8s-backup:
-	@$(PYTHON) "$(ROOT)/scripts/k8s_backup.py" $(CLUSTER_ARGS) --overlay "$(K8S_OVERLAY)" backup --directory "$(BACKUP_DIR)"
+	@$(PYTHON) -m scripts.ops.backup $(CLUSTER_ARGS) --overlay "$(K8S_OVERLAY)" backup --directory "$(BACKUP_DIR)"
 
 k8s-restore:
 	@test -n "$(BACKUP_SOURCE)" || { printf '%s\n' 'Set BACKUP_SOURCE=/path/to/completed-backup.' >&2; exit 1; }
 	@test "$(RESTORE_REPLACE)" = 0 -o "$(RESTORE_REPLACE)" = 1 || { printf '%s\n' 'RESTORE_REPLACE must be 0 or 1.' >&2; exit 1; }
-	@$(PYTHON) "$(ROOT)/scripts/k8s_backup.py" $(CLUSTER_ARGS) --overlay "$(K8S_OVERLAY)" restore --directory "$(BACKUP_SOURCE)" $(if $(filter 1,$(RESTORE_REPLACE)),--replace-existing)
+	@$(PYTHON) -m scripts.ops.backup $(CLUSTER_ARGS) --overlay "$(K8S_OVERLAY)" restore --directory "$(BACKUP_SOURCE)" $(if $(filter 1,$(RESTORE_REPLACE)),--replace-existing)
 
 .PHONY: k8s-verify k8s-smoke-stt
 k8s-verify: k8s-target
-	$(PYTHON) "$(ROOT)/scripts/verify_deployment.py" $(CLUSTER_ARGS)
+	$(PYTHON) -m scripts.validation.verify_deployment $(CLUSTER_ARGS)
 
 k8s-smoke-stt: k8s-target
-	$(TEST_GUARD) $(PYTHON) "$(ROOT)/scripts/smoke_test_stt.py" $(CLUSTER_ARGS) --submit
+	$(TEST_GUARD) $(PYTHON) -m scripts.validation.smoke_test_stt $(CLUSTER_ARGS) --submit
 
 ROLE ?= server
 PHASE ?= post
 .PHONY: doctor flux-install flux-check flux-preview flux-enable
 doctor: k8s-target
-	@$(PYTHON) "$(ROOT)/scripts/lifecycle.py" $(CLUSTER_ARGS) doctor --role "$(ROLE)" --phase "$(PHASE)"
-	@if [ "$(PHASE)" = post ] && [ "$(ROLE)" != cpu-agent ]; then $(PYTHON) "$(ROOT)/scripts/k8s_doctor.py" $(CLUSTER_ARGS) --overlay "$(if $(filter gpu,$(ROLE)),homelab,cpu)"; fi
+	@$(PYTHON) -m scripts.k8s.flux $(CLUSTER_ARGS) doctor --role "$(ROLE)" --phase "$(PHASE)"
+	@if [ "$(PHASE)" = post ] && [ "$(ROLE)" != cpu-agent ]; then $(PYTHON) -m scripts.k8s.doctor $(CLUSTER_ARGS) --overlay "$(if $(filter gpu,$(ROLE)),homelab,cpu)"; fi
 
 flux-install flux-check flux-preview flux-enable: k8s-target
-	@$(PYTHON) "$(ROOT)/scripts/lifecycle.py" $(CLUSTER_ARGS) $(patsubst flux-%,%,$@)
+	@$(PYTHON) -m scripts.k8s.flux $(CLUSTER_ARGS) $(patsubst flux-%,%,$@)
 
 .PHONY: helm-install helm-check helm-headlamp helm-monitoring helm-gpu helm-status
 helm-install helm-check helm-headlamp helm-monitoring helm-gpu: k8s-target
-	@$(PYTHON) "$(ROOT)/scripts/helm_infra.py" $(CLUSTER_ARGS) $(patsubst helm-%,%,$@)
+	@$(PYTHON) -m scripts.k8s.helm $(CLUSTER_ARGS) $(patsubst helm-%,%,$@)
 
 helm-status: k8s-target
 	@$(FLUX_K) get $(SRC),$(KS),helmrepositories.source.toolkit.fluxcd.io,helmreleases.helm.toolkit.fluxcd.io

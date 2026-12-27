@@ -8,9 +8,9 @@ import selectors
 import subprocess
 import urllib.request
 
-from k8s_common import Kubectl, add_cluster_args
+from scripts.common.kubectl import Kubectl, add_cluster_args
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SERVICES = {
     "scraper": ("finance-scraper-service", "scraper", 8080),
     "stt-worker": ("stt-ai-worker", "stt", 8000),

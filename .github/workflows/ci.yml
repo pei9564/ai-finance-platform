@@ -25,7 +25,7 @@ jobs:
       - id: plan
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"
+        run: python3 -m scripts.ci.changes >> "$GITHUB_OUTPUT"
 
   database:
     uses: ./.github/workflows/database.yml
@@ -151,6 +151,6 @@ jobs:
           pattern: digest-*
           path: published
       - run: python3 -m pip install PyYAML==6.0.2
-      - run: python3 scripts/promote_homelab.py published
+      - run: python3 -m scripts.ci.promote_homelab published
         env:
           EXPECTED_IMAGES: ${{ needs.changes.outputs.images }}

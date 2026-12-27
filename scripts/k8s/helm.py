@@ -6,7 +6,7 @@ import sys
 
 import yaml
 
-from lifecycle import (CheckFailed, FLUX, NS, REQ, ROOT, Kubectl, add_cluster_args,
+from scripts.k8s.flux import (CheckFailed, FLUX, NS, REQ, ROOT, Kubectl, add_cluster_args,
                        check, expect, local, lookup)
 
 BASE = ROOT / 'k8s/helm'

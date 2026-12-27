@@ -40,4 +40,4 @@ jobs:
         run: |
           args=()
           if [[ "$APPLY" == true ]]; then args+=(--apply); fi
-          python3 scripts/rollback_homelab.py "$TARGET" "$EXPECTED" "${args[@]}"
+          python3 -m scripts.ci.rollback_homelab "$TARGET" "$EXPECTED" "${args[@]}"
