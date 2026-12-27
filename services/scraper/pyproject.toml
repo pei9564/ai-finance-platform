@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "自動化 GitHub 技術情報收集與分析系統"
 requires-python = ">=3.12"
 dependencies = [
+    "finance-common==0.1.0",
     "PyGithub==2.3.0",
     "pydantic==2.7.0",
     "pyyaml==6.0.1",
@@ -39,3 +40,6 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+
+[tool.uv.sources]
+finance-common = { path = "../../shared", editable = true }

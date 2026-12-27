@@ -11,6 +11,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 # faster-whisper 在 GPU 模式需要找到 pip 安裝的 cuBLAS / cuDNN 函式庫
 ENV LD_LIBRARY_PATH=/usr/local/lib/python3.11/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.11/site-packages/nvidia/cudnn/lib
 
+COPY --from=finance_shared /pyproject.toml /opt/finance-common/
+COPY --from=finance_shared /finance_common/*.py /opt/finance-common/finance_common/
+RUN pip install --no-cache-dir /opt/finance-common
 COPY app/ ./app/
 # Verify runtime imports without starting the worker or downloading a model.
 RUN python -c "from app.main import create_app; from faster_whisper import WhisperModel"

@@ -13,6 +13,9 @@ COPY pyproject.toml requirements.txt ./
 RUN pip install -r requirements.txt
 
 # 再複製原始碼並 editable 安裝（讓 `python -m finance_scraper.*` 找得到）
+COPY --from=finance_shared /pyproject.toml /opt/finance-common/
+COPY --from=finance_shared /finance_common/*.py /opt/finance-common/finance_common/
+RUN pip install --no-cache-dir /opt/finance-common
 COPY src ./src
 RUN pip install -e .
 

@@ -161,3 +161,5 @@ K3s Service 已加 scrape annotations；要保存歷史圖表仍需自行接 Pro
 - 「任務」切換「全部歷史」可搜尋所有保存的標題、逐字稿與標籤（每頁 50 筆），不受 `JOBS_WINDOW_HOURS` 限制。任務可收藏、重新命名與編輯最多 20 個標籤；收藏／標籤篩選會查全部歷史。
 
 新增 API：`GET /library?q=...&tag=...&favorite=true&status=done&page=1`、`PATCH /job/{id}/library`、`PATCH /job/{id}/notes/{mode}`。產生整理接受 `{"regenerate":true,"instruction":"..."}`；整理匯出可指定 `version=current|ai|original|version:0`。原始逐字稿與 SRT 匯出不會因上述操作而改變。
+
+本機開發與映像建置請參考[共用 Python 模組](../../shared/README.md)。
