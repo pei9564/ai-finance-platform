@@ -226,6 +226,14 @@ def supervise():
                 if time.monotonic() > deadline:
                     raise
                 time.sleep(0.1)
+        database = HERE.parent / "database"
+        subprocess.run(
+            ["uv", "run", "--no-project", "--isolated", "--python", "3.12",
+             "--with-requirements", "requirements.txt", "alembic", "upgrade", "head"],
+            cwd=database, check=True,
+            env={**os.environ, "PGHOST": "127.0.0.1", "PGPORT": binding.rsplit(":", 1)[1],
+                 "PGUSER": "e2e", "PGPASSWORD": "e2e", "PGDATABASE": "e2e"},
+        )
         launch("stt")
         asyncio.run(seed())
         launch("scraper")

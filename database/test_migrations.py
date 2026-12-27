@@ -1,5 +1,4 @@
 """Integration tests create and drop only randomly named disposable databases."""
-import ast
 import os
 from pathlib import Path
 import subprocess
@@ -10,7 +9,6 @@ import psycopg
 from psycopg import sql
 
 ROOT = Path(__file__).resolve().parent
-SERVICES = ROOT.parent / "services"
 
 
 class MigrationTests(unittest.TestCase):
@@ -46,12 +44,8 @@ class MigrationTests(unittest.TestCase):
         self.run_cli("downgrade", "base", fail=True)
         self.assertEqual(self.version(), "0002")
 
-    def test_current_services(self):
-        scraper = SERVICES / "scraper/src/finance_scraper/storage/db.py"
-        ddl = next(ast.literal_eval(n.value) for n in ast.parse(scraper.read_text()).body
-                   if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "_SCHEMA")
-        self.db.execute(ddl)
-        self.db.execute((SERVICES / "stt-worker/app/infrastructure/schema.sql").read_text())
+    def test_unversioned_ten_tables(self):
+        self.db.execute((ROOT / "legacy_10.sql").read_text())
         self.db.execute("INSERT INTO transcripts(topic,text) VALUES ('test','sample')")
         self.db.execute("INSERT INTO jobs(id,type,batch_size,status,transcript_id) "
                         "VALUES ('j','test',1,'done',1)")

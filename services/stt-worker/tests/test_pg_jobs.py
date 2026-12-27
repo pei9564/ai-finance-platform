@@ -11,7 +11,7 @@ from app.domain.job import Job, JobStatus, JobType
 from app.infrastructure.audio_sources import DirectUrlSource, LocalFileSource, YtDlpSource
 from app.infrastructure.pg_job_repository import PostgresJobRepository
 from app.infrastructure.transcript_repository import PostgresTranscriptRepository
-from app.main import _apply_schema, create_app
+from app.main import create_app
 from app.services.job_service import JobService
 from tests.conftest import FakeTranscriber
 
@@ -22,8 +22,6 @@ def pool():
     if not dsn:
         pytest.skip("set TEST_PG_DSN to an isolated PostgreSQL database")
     with ConnectionPool(dsn) as pool:
-        _apply_schema(pool)
-        _apply_schema(pool)  # migration is idempotent
         with pool.connection() as conn:
             conn.execute("TRUNCATE jobs, transcripts RESTART IDENTITY CASCADE")
         yield pool
