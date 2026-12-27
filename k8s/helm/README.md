@@ -1,32 +1,29 @@
-# 第三方 Helm 套件
+# Third-party Helm packages
 
-Flux helm-controller 負責安裝 Chart。管理端只需要現有的 Flux CLI、kubectl、Git、Make 和
-Python 環境。K3s 內建的 HelmChart 與此處使用的 Flux HelmRelease 分開管理。
+**English** · [繁體中文](README.zh-TW.md)
 
-| 入口 | 官方 Chart | 目標 namespace | 注意 |
+Flux helm-controller installs charts using HelmRelease resources. K3s manages its built-in HelmChart resources separately. The management host needs Flux CLI, kubectl, Git, Make and Python.
+
+| Target | Chart | Namespace | Notes |
 |---|---|---|---|
-| make helm-headlamp | headlamp 0.47.0 | finance | 先停用舊 Dashboard，登入用短效 token |
-| make helm-monitoring | kube-prometheus-stack 96.11.0 | monitoring | Prometheus、Grafana、exporters 與 CRD，另排資源驗收 |
-| make helm-gpu | nvidia-device-plugin 0.17.0 | kube-system | 只供沒有既有外掛的 GPU 叢集使用 |
+| `make helm-headlamp` | headlamp 0.47.0 | finance | Stop the old dashboard first. Use short-lived tokens. |
+| `make helm-monitoring` | kube-prometheus-stack 96.11.0 | monitoring | Plan capacity for Prometheus, Grafana, exporters and CRDs. |
+| `make helm-gpu` | nvidia-device-plugin 0.17.0 | kube-system | Only for GPU clusters without a plugin. |
 
-實測環境已啟用 Headlamp。監控與 GPU Chart 仍為選配。使用 K3s 內建 CLI 時，下列 `kubectl` 請換成 `sudo k3s kubectl`。
+The tested cluster runs Headlamp. Monitoring and GPU charts remain optional. For the K3s CLI, replace standalone `kubectl` with `sudo k3s kubectl`.
 
-## 登入 Dashboard
+## Dashboard sign-in
 
 ```sh
 kubectl -n finance create token dashboard-viewer --duration=15m
 kubectl -n finance port-forward --address=127.0.0.1 service/infra-headlamp 4466:80
 ```
 
-只在本機 http://127.0.0.1:4466 使用 token，
-不要貼到對話、截圖或 Git。選 Nodes 看節點，選 finance 看應用。metrics-server 可用時
-才有即時用量。Viewer 不具寫入、讀取 Secret 或 Pod 日誌權限。
-舊帳戶綁定不會自動移除，確認無其他使用者後再另行清理。
+Use the token only at <http://127.0.0.1:4466>. Keep it out of chat, screenshots and Git. Select **Nodes** for hosts or **finance** for applications. Live usage requires metrics-server. The viewer cannot write resources, read Secrets or inspect pod logs. Remove old bindings separately after confirming no other users depend on them.
 
-## 安裝與權限
+## Installation and permissions
 
-從 repo 根目錄操作。使用個人 kubeconfig 或在 K3s 主機 執行
-`export KUBECTL='sudo k3s kubectl'`。下列 kubectl 範例在 K3s 主機 請使用相同前綴。
+From the repository root, use your kubeconfig or set `export KUBECTL='sudo k3s kubectl'` on the K3s host.
 
 ```sh
 make k8s-target
@@ -36,30 +33,22 @@ make helm-check
 make helm-status
 ```
 
-helm-install 從釘選的 Flux 版本匯出清單，只建立缺少的 HelmRelease CRD、
-ServiceAccount 和 helm-controller Deployment，不會修改既有控制器或 RBAC。
-要求既有 Flux 叢集綁定已包含 helm-controller。缺少時請先審核權限。
-Flux 的預設 reconciler 有叢集管理權，應限制 main 寫入和 HelmRelease 建立權。
+`helm-install` exports the pinned Flux manifests and creates only missing HelmRelease CRD, ServiceAccount and controller Deployment resources. Existing controllers and RBAC remain unchanged. Verify that the Flux cluster binding includes helm-controller. Review missing grants before proceeding. The default reconciler has cluster-admin privileges. Restrict writes to main and HelmRelease creation.
 
-每個入口需單獨執行一次。它會建立共用的 finance-infra GitRepository 追蹤 main，
-再建立獨立的 Kustomization，僅同步該套件子目錄。設計上不會掃描整個 helm 目錄。
-首次啟用前先確認 PR 已合併，目標 namespace 沒有同用途套件。
-PostgreSQL、Redis、Alert Monitor、應用部署分支與資料庫 Job 保持原管理方式。
-日後在 PR 中調整 release.yaml 的版本或 values。合併後已啟用的套件會自動更新。
-升級失敗會嘗試 rollback。CRD、資料、PVC 和外部系統需要另外備份與復原。
+Run each desired target once after merging its PR and ruling out duplicate installations. Each creates or reuses `finance-infra` tracking `main` and creates a dedicated Kustomization for that chart directory. PostgreSQL, Redis, Alert Monitor, application releases and schema Jobs retain their current management.
 
-## Headlamp 切換
+Change chart versions or values in `release.yaml` through PRs. Enabled charts reconcile after merge. Failed upgrades attempt rollback. Back up and restore CRDs, data, PVCs and external systems separately.
 
-已啟用 infra-headlamp 的叢集可直接跳到「登入 Dashboard」。首次安裝時，
-若有舊版 finance-headlamp，先縮為零並確認舊 Pod 已退出。保留設定供回復。
-沒有舊版時跳過下一段。
+## Headlamp cutover
+
+If `infra-headlamp` is running, go to [sign-in](#dashboard-sign-in). If `finance-headlamp` exists, scale it down, confirm the old pod exits and keep its settings for recovery. Otherwise skip this block.
 
 ```sh
 kubectl -n finance scale deployment/finance-headlamp --replicas=0
 kubectl -n finance rollout status deployment/finance-headlamp --timeout=90s
 ```
 
-安裝 Headlamp 並驗證檢視者權限。
+Install Headlamp and verify viewer permissions.
 
 ```sh
 make helm-headlamp
@@ -67,12 +56,11 @@ kubectl get nodes --as=system:serviceaccount:finance:dashboard-viewer
 kubectl -n finance auth can-i get secrets --as=system:serviceaccount:finance:dashboard-viewer
 ```
 
-預期可列出節點，Secrets 回答 no。
+Node listing should succeed. Secret access should return `no`.
 
-## 回復舊版
+## Restore the old dashboard
 
-若切換失敗，先確認實際建立的物件。暫停 infra-headlamp Kustomization，再暫停
-HelmRelease。待 controller 完成當前操作，縮停新版且確認 Pod 已退出才恢復舊版。
+Inspect which objects exist. Suspend the Kustomization, then the HelmRelease. Wait for active operations to finish. Scale down the new dashboard and confirm its pod exits before restoring the old deployment.
 
 ```sh
 kubectl -n flux-system patch kustomizations.kustomize.toolkit.fluxcd.io infra-headlamp --type=merge -p '{"spec":{"suspend":true}}'
@@ -82,15 +70,8 @@ kubectl -n finance rollout status deployment/infra-headlamp --timeout=90s
 kubectl -n finance scale deployment/finance-headlamp --replicas=1
 ```
 
-## 監控及 GPU
+## Monitoring and GPU
 
-監控未預設啟用。先核對記憶體及現有 Prometheus Operator，檢視 Chart 預設 RBAC、
-node-exporter 主機存取與網路。Prometheus 每分鐘收集兩個服務的 /metrics，
-保留 24 小時或 1GB，預設使用暫存空間。Grafana 由 Chart 產生管理密碼，
-請用受控方式取得。介面只使用 ClusterIP，可執行
-`kubectl -n monitoring port-forward service/infra-monitoring-grafana 3000:80`。
-Grafana 自訂內容未配置永久儲存，請在正式使用前另行規劃。
+Before enabling monitoring, review memory, existing Prometheus Operators, chart RBAC, node-exporter host access and networking. Prometheus scrapes both services at `/metrics` every minute and retains up to 24 hours or 1 GB on ephemeral storage. Retrieve the chart-generated Grafana password securely. Access the ClusterIP with `kubectl -n monitoring port-forward service/infra-monitoring-grafana 3000:80`. Plan persistent storage for custom dashboards before relying on them.
 
-GPU 需要 nvidia RuntimeClass 和 finance.node/role=gpu 標籤。現有 GPU 節點的
-DaemonSet 會觸發保護，避免重複註冊同一張 GPU。切換前另排維護時間、停止派工、
-匯出舊版及準備回復方案。不要直接刪除現有外掛。
+The GPU chart requires the `nvidia` RuntimeClass and `finance.node/role=gpu` label. An existing DaemonSet blocks duplicate registration. Schedule maintenance, stop new jobs, export the old configuration and prepare recovery before switching. Preserve the existing plugin until the migration is planned.

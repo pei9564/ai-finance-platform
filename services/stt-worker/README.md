@@ -1,125 +1,113 @@
 # Voice Notes · STT Worker
 
-語音轉文字 (Speech-to-Text) 推論服務。支援上傳本地音檔、貼上 YouTube 連結或訂閱 Podcast RSS，自動下載並交由 `faster-whisper` 模型轉換成逐字稿。
+**English** · [繁體中文](README.zh-TW.md)
 
-## 執行
+Transcribe uploaded audio, YouTube links and podcast episodes with faster-whisper. Search transcripts, follow timestamps and generate notes linked to the source.
 
-依[平台部署流程](../../README.md)在 K3s 部署後，執行
-`kubectl -n finance port-forward service/stt-ai-worker 8001:8000`。
-開啟 <http://localhost:8001>，API 文件在 <http://localhost:8001/docs>。
-設定由 stt-config、Deployment 和 app-secrets 提供。
-逐字稿與 job 狀態都存進 Postgres (`transcripts` / `jobs` 兩張表)；啟動前由平台 Alembic Job 管理資料表。
+## Connect
 
-## 轉錄工作台
+After [K3s deployment](../../README.md), run `kubectl -n finance port-forward service/stt-ai-worker 8001:8000`. Open <http://localhost:8001> or the [API reference](http://localhost:8001/docs). Configuration comes from `stt-config`, the Deployment and `app-secrets`. Alembic manages PostgreSQL tables before startup, including `jobs` and `transcripts`.
 
-開啟 STT 服務首頁 <http://localhost:8001>。
+## Transcription workspace
 
-- **貼上連結**：輸入 YouTube、Podcast 單集或直接音訊網址，選擇語言後開始轉錄。
-- **上傳檔案**：點選或拖入一個音訊／影片檔，畫面會顯示檔名、大小及服務設定的限制。上傳完成前請保持頁面開啟。
-- **Podcast RSS**：輸入 RSS 網址與集數，由新到舊建立各集任務；集數上限依服務設定顯示。
-- **任務**：搜尋近期任務，依處理中、已完成或未完成篩選；開啟任務可查看進度與逐字稿，失敗時可重試。刪除與取消全部排隊任務會先確認。
-- **逐字稿**：直接閱讀、複製全文，或下載 TXT、SRT 字幕、Markdown、JSON。透過未啟用 HTTPS 的遠端地址使用時，若瀏覽器限制剪貼簿，會自動選取全文並提示手動複製。
+- **Link** — Paste a YouTube, podcast episode or direct audio URL and choose a language.
+- **Upload** — Select or drop one audio or video file. Check the displayed size and limits. Keep the page open until transfer finishes.
+- **Podcast RSS** — Enter a feed and episode count. Jobs start with the newest episode, subject to the displayed limit.
+- **Jobs** — Search recent jobs, filter by status, view progress, reopen transcripts and retry failures. Deleting a job or cancelling all queued jobs requires confirmation.
+- **Transcript** — Read, copy or export TXT, SRT, Markdown or JSON. If clipboard access is blocked on remote HTTP, the page selects the text for manual copying.
 
-任務建立後可離開頁面，稍後從「任務」重新開啟；清單依 `JOBS_WINDOW_HOURS` 設定顯示近期任務。進階設定包含處理批次大小，模型與 GPU 狀態收在頁面底部。手機版上下排列，來源分頁支援方向鍵、Home、End 操作。
+After job creation you can leave and reopen it later. `JOBS_WINDOW_HOURS` controls recent history. Advanced settings include batch size. Model and GPU status appear at the bottom. Mobile views stack vertically. Navigate source tabs with arrow keys, Home and End.
 
-### 長音檔閱讀與進度
+### Long recordings and progress
 
-- 有 SRT 時間軸的結果預設以段落呈現；可搜尋段落、複製單段，或切換純文字並逐一跳至符合的文字。沒有可用時間軸的舊結果會直接顯示純文字。
-- 上傳顯示傳送百分比與大小；檔案送完後顯示「等待服務建立任務」，此時不再提供取消上傳。中途取消會中止瀏覽器的傳送，但若資料已送達，仍應到「任務」確認是否已建立；已排隊任務可另行取消。
-- 重新整理後會恢復最近查看的任務、來源分頁、任務搜尋／篩選與閱讀模式。只把這些設定存於同一瀏覽器、同一網站的 localStorage，不儲存音檔或逐字稿內容；檔案上傳本身無法跨重新整理續傳。
-- 正在查看的任務完成時，分頁標題會顯示完成狀態。可從「服務狀態與模型資訊」主動開啟桌面通知；需瀏覽器支援及 localhost／HTTPS，並保持頁面開啟。重新開啟已完成的任務不會重複通知。
+SRT timestamps enable searchable paragraphs and individual copying. Switch to plain text to step through matches. Older transcripts without timestamps open in plain text.
 
-### AI 整理與跨服務入口
+Uploads show bytes and percentage. Cancellation ends when the browser finishes sending data. If you abort, check Jobs in case the server already received it. Queued jobs can be cancelled separately.
 
-逐字稿下方提供「重點摘要、會議紀錄、待辦事項」。按下產生後會在背景處理；同一份已完成的結果直接重用，失敗可重試。結果與原始逐字稿分開保存，可獨立下載 Markdown／JSON（包含模型、時間、輸入字數與提示版本）。長逐字稿每 4,000 字元分段，再分層合併；最多接受 20 萬字元，同時只執行一份整理。服務重啟會將未完成整理標示為可重試，不影響已完成結果或原始逐字稿。
+Reloading restores the last job, source tab, filters, search and reading mode through same-origin localStorage. These preferences exclude audio and transcripts. Interrupted uploads cannot resume after reload.
 
-使用與 Finance Brief 相同的 LLM 設定：`VLLM_BASE_URL`、`VLLM_MODEL`、`VLLM_API_KEY`，請求逾時由 `LLM_TIMEOUT_SECONDS` 控制（預設 120 秒）。只有主動產生整理才會送出逐字稿；AI 結果請對照原文。
+The tab title signals completion. Enable desktop notifications in service status on a supported browser over localhost or HTTPS. Keep the page open. Reopening a completed job does not repeat notifications.
 
-頂部「開啟 Finance Brief」預設使用目前瀏覽器主機名稱與 `SCRAPER_PUBLIC_PORT`（8080）。不同網域或反向代理路徑請設定 `SCRAPER_PUBLIC_URL` 為瀏覽器可開啟的完整 URL。`/?job=<任務 ID>` 可直達指定逐字稿，優先於瀏覽器記住的任務。
+### AI notes and Finance Brief
 
-### 原文引用、修正版與歷史資料庫
+Request a summary, minutes or action items. A background task reuses completed results and allows retries after failure. Notes are stored separately and export to Markdown or JSON with model, time, input length and prompt version. Long transcripts use 4,000-character chunks and hierarchical merging. The limit is 200,000 characters and one active note task. Restarting marks unfinished generation as retryable and preserves completed notes and transcripts.
 
-- 新產生的 AI 整理會要求附上 `[S1]` 等原文編號，介面只把能對應到實際來源的編號變成按鈕。點時間戳會定位到逐字稿段落；沒有 SRT 的舊逐字稿則定位純文字。引用只協助核對，不代表模型的解讀已被自動驗證；沒有引用的結果會清楚提示。
-- 「編輯我的版本」另存你的文字，不覆蓋 AI 原版。可切換目前修正版、目前 AI 原版、最初 AI 原版及最近 10 個舊版，下載目前選取版本的 Markdown／JSON。
-- 「整理偏好」最多 1,000 字，例如「只整理投資相關內容」；按「重新產生」才會套用。生成中／失敗時保留上一版與修正版，成功後才切換新版。編輯時若另一頁已重新產生，會拒絕覆蓋並提示重新載入。
-- 「任務」切換「全部歷史」可搜尋所有保存的標題、逐字稿與標籤（每頁 50 筆），不受 `JOBS_WINDOW_HOURS` 限制。任務可收藏、重新命名與編輯最多 20 個標籤；收藏／標籤篩選會查全部歷史。
+The worker shares `VLLM_BASE_URL`, `VLLM_MODEL` and `VLLM_API_KEY` with Finance Brief. `LLM_TIMEOUT_SECONDS` defaults to 120. Only generating notes sends transcript content to the model. Check output against the original.
 
-歷史與筆記 API：`GET /library?q=...&tag=...&favorite=true&status=done&page=1`、`PATCH /job/{id}/library`、`PATCH /job/{id}/notes/{mode}`。產生整理接受 `{"regenerate":true,"instruction":"..."}`；整理匯出可指定 `version=current|ai|original|version:0`。原始逐字稿與 SRT 匯出不會因上述操作而改變。
+Finance Brief links use the current browser hostname and `SCRAPER_PUBLIC_PORT` (8080). Set `SCRAPER_PUBLIC_URL` to a full browser-accessible URL for another domain or proxy path. `/?job=<job-id>` overrides the last remembered job.
 
-## 請求與任務流程
+### Citations, edits and history
 
-`POST /transcribe_file` 接收上傳，取得任務 ID 後以 `GET /job/{job_id}` 查詢進度。單一 Worker 依序執行 GPU 推論，避免多個模型同時占用顯示記憶體。
+- References such as `[S1]` become clickable only when matched to source material. Jump to a timestamp or plain text for older jobs. Missing references are marked. Verify the interpretation yourself.
+- Save personal edits separately. Switch between your revision, current AI output, first AI output and ten recent versions. Export the selected version as Markdown or JSON.
+- Preferences accept 1,000 characters and apply on regeneration. Existing versions survive failed attempts. If another page regenerates notes while you edit, reload before saving.
+- Search titles, transcripts and tags across all history in pages of 50, independent of `JOBS_WINDOW_HOURS`. Rename, favorite and add up to 20 tags. Favorites and tags search full history.
 
-| 工作 | 程式入口 |
+Use `GET /library?q=...&tag=...&favorite=true&status=done&page=1`, `PATCH /job/{id}/library` and `PATCH /job/{id}/notes/{mode}`. Regeneration accepts `{"regenerate":true,"instruction":"..."}`. Note exports accept `version=current|ai|original|version:0`. Original transcript and SRT exports stay unchanged.
+
+## Request flow
+
+Submit uploads to `POST /transcribe_file` and poll `GET /job/{job_id}`. One worker runs inference sequentially to limit GPU memory use.
+
+| Task | Entry point |
 |---|---|
-| 背景任務與轉錄 | [worker.py](app/services/worker.py) |
-| AI 筆記 | [notes.py](app/services/notes.py) |
-| 工作台畫面 | [index](app/api/templates/index/) |
+| Background processing | [worker.py](app/services/worker.py) |
+| AI notes | [notes.py](app/services/notes.py) |
+| Workspace | [index](app/api/templates/index/) |
 
-## 任務持久化、恢復與重試
+## Persistence and recovery
 
-PG `jobs.source` 保存音訊來源描述。啟動時把未完成的 queued / running 任務重新排隊，從頭執行；舊紀錄若缺少來源則標記 error，需要重新提交。失敗任務可在 UI 按「重試」或呼叫 `POST /job/{job_id}/retry`，同一任務不會在 queued / running / done 時重複排隊。
+PostgreSQL stores source details in `jobs.source`. Startup requeues queued and running jobs from the beginning. Resubmit legacy jobs missing source details. Retry failed jobs in the UI or through `POST /job/{job_id}/retry`. Queued, running and completed jobs cannot be queued again through retry.
 
-上傳音檔保存於 `UPLOAD_DIR`（預設 `/data/uploads`），正式部署必須掛載持久 volume / PVC。音檔成功或刪除任務後清理，失敗及取消時保留供重試。本地直接啟動可設定 `UPLOAD_DIR=./uploads`。URL 來源重試時會重新下載。
+Mount a persistent volume at `UPLOAD_DIR` (default `/data/uploads`). Local development can use `UPLOAD_DIR=./uploads`. Success or deletion removes uploaded audio. Failures and cancellations keep it for retry. URL retries download again.
 
-佇列使用程序內 `queue.Queue`；Redis 尚未使用。只支援一個 replica 和一個 uvicorn process，不能同時啟動多個 worker 共用這些 jobs。
+The in-process `queue.Queue` requires **one replica and one uvicorn process** per job store. Redis is unused. `/healthz` checks worker liveness. `/readyz` also checks PostgreSQL. The K3s startup probe allows time for model loading.
 
-`/healthz` 檢查 worker 是否存活；`/readyz` 額外檢查 PostgreSQL。K3s startup probe 給模型載入時間，避免啟動時被 liveness probe 重啟。
+## Resource limits
 
-## 任務資源限制
+| Setting | Default or behavior |
+|---|---|
+| `MAX_UPLOAD_BYTES` and `MAX_DOWNLOAD_BYTES` | 512 MiB each. Oversized uploads return 413. |
+| `MAX_AUDIO_SECONDS` | 7200 seconds. Live inference checks format and length with ffprobe. Test models skip it. |
+| `MAX_PENDING_JOBS` | 20 running and queued jobs combined |
+| `MAX_FEED_EPISODES` | 20 per request. Zero selects the configured cap. Insufficient capacity rejects the whole batch with 429. |
+| `MAX_BATCH_SIZE` | 16 |
+| `MIN_FREE_DISK_BYTES` | Low space returns 507. Failed transfers remove temporary files. |
+| `DOWNLOAD_TIMEOUT_SECONDS` | 600 seconds overall. RSS is limited to 5 MiB and 60 seconds. |
 
-STT 預設上傳／下載 512 MiB、音訊最長 7200 秒、queued＋running 共 20 筆、RSS 單次 20 集、batch_size 最大 16。
-0 集數表示抓到設定的上限，不再代表無限；RSS 容量不足時整批拒絕，回 429。
-超大上傳回 413，低磁碟空間回 507；失敗上傳會清理暫存檔。
-`MAX_UPLOAD_BYTES`、`MAX_DOWNLOAD_BYTES`、`MAX_AUDIO_SECONDS`、`MAX_PENDING_JOBS`、
-`MAX_FEED_EPISODES`、`MAX_BATCH_SIZE`、`MIN_FREE_DISK_BYTES` 可調整。
-下載總時間由 `DOWNLOAD_TIMEOUT_SECONDS`（600）限制，RSS 有 5 MiB／60 秒上限。
-正式 STT 在 GPU 推論前用 ffprobe 驗證音訊格式／長度（測試注入的 fake model 路徑不執行 ffprobe）。
+After `MAX_JOB_SECONDS` (7200), the job fails and health checks return 503 so K3s restarts the service. The GPU thread cannot be safely interrupted. New work waits until GPU resources are released. Retry timed-out jobs manually.
 
-`MAX_JOB_SECONDS`（7200）逾時後將工作標為失敗、健康檢查回 503，由 K3s liveness 重啟服務。
-GPU thread 不能安全硬中止；尚未回收 GPU 前不會啟動下一個任務，逾時工作不自動恢復，需手動重試。
-LLM HTTP timeout 用 `LLM_TIMEOUT_SECONDS`（120），空白／格式錯誤回覆視為失敗。
-scraper STT 輪詢由 `STT_TIMEOUT_SECONDS` 控制；infra 預設 7200 秒，
-超時只停止等候，不會取消遠端工作，可到 STT UI 查看它。
+Empty or malformed LLM responses fail. Scraper polls for `STT_TIMEOUT_SECONDS` (7200 seconds in deployment). Expiry stops polling while the remote job continues. Check the STT UI.
 
-## 任務階段與錯誤提示
+## Progress and errors
 
-STT 工作提供 `stage`、`progress`、`error_code`、`retry_hint`，PG 的 details JSONB 保存階段與進度。
-下載／驗證／轉錄／儲存各有名稱，轉錄百分比依已處理音訊時間估算，更新最多約每 5 秒或 5%。
-下載時間未知時不顯示假百分比；完成為 100%。失敗保留最後階段，UI 顯示可執行的重試建議。
-scraper 保存遠端 STT job ID，重啟後查詢會繼續等候既有工作；不會因查詢而自動重試失敗工作。
-使用者再次按送 STT 才重試原失敗工作；不存在的工作才重新提交。
-翻譯／摘要沿用批次逐筆進度，API status 另附階段名稱與重試提示。
+Jobs expose `stage`, `progress`, `error_code` and `retry_hint`. PostgreSQL stores stage and progress in `details` JSONB. Stages cover download, validation, transcription and saving. Transcription estimates progress from processed audio, updating roughly every five seconds or five percentage points. Unknown download durations omit percentages. Completion reaches 100%. Failures retain the last stage and show recovery guidance.
 
-## 監控與通知
+Scraper retains remote job IDs across restarts. Polling resumes without retrying failures. Explicit resubmission retries the existing failed job and creates a replacement only if missing. Translation and summary batches expose per-item progress, stage and retry hints.
 
-兩個服務提供 Prometheus 相容的 `/metrics`，包含 HTTP 次數／耗時、背景操作成功／失敗與耗時。
-STT 另含 queued jobs、worker_up、uploads 可用磁碟；scraper 含 pipeline／STT 提交數。
-labels 使用路由模板，不含 job ID／來源網址／逐字稿，避免無限 cardinality。
-每個 HTTP 回應有 `X-Request-ID`，可傳入合法 ID；scraper 會轉送它到 STT／LLM，
-STT 保存原提交 request ID，worker logs 用 job_id 連結處理時間。
-STT `/diagnostics`、scraper `/api/diagnostics` 提供狀態與磁碟資訊。
+## Monitoring and alerts
 
-可選 `ALERT_WEBHOOK_URL` 接受 JSON `{service, code, job_id}`，預設空白不發通知。
-工作失敗／逾時、HTTP 5xx、DB 不可用與低磁碟空間會告警，同類通知 5 分鐘合併，
-有限背景佇列與 5 秒 HTTP timeout 避免影響工作；投遞失敗不自動重試。
-不傳送全文、URL、credentials 或 webhook 位址。服務每 60 秒檢查 DB／磁碟。
-K3s Service 已加 scrape annotations；要保存歷史圖表仍需自行接 Prometheus 等收集器。
-進程完全停止時無法自行通知，需外部監控／K3s 告警補足。
+Both services expose Prometheus `/metrics` for HTTP counts, latency, background outcomes and duration. STT reports queue depth, worker health and upload space. Scraper reports pipeline and STT submissions. Labels use route templates and omit job IDs, source URLs and transcripts.
 
-## 去重與保留
+Responses carry `X-Request-ID`. Scraper forwards valid IDs to STT and the LLM. STT retains the submission ID and logs processing time by `job_id`. Inspect `/diagnostics` on STT or `/api/diagnostics` on Scraper.
 
-相同來源、模型設定、語言、批次大小與 topic 的 queued/running/done 工作會直接回傳原 job ID；URL 忽略 fragment 和 utm/fbclid/gclid，檔案以 SHA-256 判斷。失敗工作可明確 retry，重新提交也可建立新工作。此機制適用單一 STT replica。
+Optional `ALERT_WEBHOOK_URL` receives `{service, code, job_id}` for failures, timeouts, HTTP 5xx, database outages and low disk space. Alerts omit content, URLs and credentials. Matching alerts coalesce for five minutes. A bounded queue and five-second timeout limit overhead. Delivery failures are not retried.
 
-`POST /maintenance/prune?days=7` 預覽過期失敗工作與無引用上傳暫存檔；加 `&dry_run=false` 才執行。保留天數至少 1 天，不刪正在執行、排隊或完成的逐字稿。成功上傳音檔在完成後清除；失敗音檔留供重試，超過保留期可清理。清理目前由使用者手動呼叫，建議備份後再執行。
+Database and disk checks run every 60 seconds. K3s Services include scrape annotations. Configure a collector for history and external alerts for stopped processes.
 
-## 來源紀錄與匯出
+## Deduplication and retention
 
-完成工作會顯示 JSON / Markdown / SRT 下載連結。API：`GET /job/{id}/export?format=json|markdown|srt`；未完成回 409。JSON 和 Markdown 包含來源、模型設定、語言、批次大小與工作時間，不暴露上傳音檔的伺服器路徑。歷史工作沒有紀錄的模型設定保留 null，不推測補填。
+Matching source, model settings, language, batch size and topic reuse queued, running or completed IDs on a single replica. URL comparison ignores fragments and utm/fbclid/gclid parameters. Files use SHA-256. Failed jobs allow explicit retry or new submission.
 
-## 測試
+Preview stale failures and unreferenced uploads with `POST /maintenance/prune?days=7`. Back up first and append `&dry_run=false` only to execute. Minimum retention is one day. Pruning preserves running jobs, queued jobs and completed transcripts. Cleanup is manual.
 
-從專案根目錄建立隔離環境。單元測試以假模型執行，請保持 `TEST_PG_DSN` 未設定。
+## Provenance and exports
+
+`GET /job/{id}/export?format=json|markdown|srt` returns 409 until complete. JSON and Markdown include source, model settings, language, batch size and timing without server upload paths. Missing historical model settings remain null.
+
+## Tests
+
+From the repository root, create an isolated environment. Leave `TEST_PG_DSN` unset for unit tests with a fake model.
 
 ```sh
 cd services/stt-worker
@@ -128,12 +116,10 @@ uv pip install --python .venv/bin/python -r requirements-dev.txt
 .venv/bin/python -m pytest -q
 ```
 
-PostgreSQL 整合測試必須使用隔離 DB（測試會清空 jobs / transcripts）：
+**Integration tests clear jobs and transcripts.** Use a disposable PostgreSQL database only.
 
 ```bash
 TEST_PG_DSN=postgresql://test:test@localhost:5432/test .venv/bin/python -m pytest -q
 ```
 
-整合測試使用假轉錄模型，驗證真正 PG 的來源還原、服務重啟與失敗重試，無需 GPU。
-
-本機開發與映像建置請參考[共用 Python 模組](../../shared/README.md)。
+These tests exercise source recovery, restart and retry with real PostgreSQL and a simulated model. See [shared Python modules](../../shared/README.md) for local development and builds.
