@@ -20,6 +20,8 @@ def plan(paths, full=False):
         if shared or any(p.startswith(f"services/{service}/") and not p.endswith(".md")
                          for p in paths)
     ]
+    if images or any(p.startswith("database/") and not p.endswith(".md") for p in paths):
+        images.append({"service": "database", "image": "ai-finance-platform/database"})
     e2e = bool(images) or any(p.startswith(("e2e/", ".github/workflows/e2e.yml")) for p in paths)
     return images, e2e
 

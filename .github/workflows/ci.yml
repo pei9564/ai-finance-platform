@@ -27,6 +27,9 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"
 
+  database:
+    uses: ./.github/workflows/database.yml
+
   infra:
     uses: ./.github/workflows/kustomize.yml
 
@@ -89,7 +92,7 @@ jobs:
       image: ${{ matrix.target.image }}
 
   publish:
-    needs: [changes, infra, scraper, stt, e2e]
+    needs: [changes, infra, database, scraper, stt, e2e]
     if: github.event_name == 'push' && needs.changes.outputs.images != '[]'
     permissions:
       contents: read
