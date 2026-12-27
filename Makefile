@@ -57,7 +57,6 @@ k8s-render:
 k8s-check:
 	@set -e; for d in headlamp monitoring gpu; do KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/helm/$$d" >/dev/null; done
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/optional/monitor" >/dev/null
-	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/optional/headlamp" >/dev/null
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/overlays/homelab" > /dev/null
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/overlays/cpu" > /dev/null
 	@KUBECONFIG=/dev/null $(KUBECTL) kustomize "$(ROOT)/k8s/optional/vllm-external" > /dev/null

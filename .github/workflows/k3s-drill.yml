@@ -51,7 +51,8 @@ jobs:
           make k8s-bootstrap
           make k8s-bootstrap
           kubectl -n finance rollout status statefulset/postgres --timeout=180s
-          for addon in headlamp monitor; do kubectl apply -k k8s/optional/$addon; done
+          kubectl apply -k tests/fixtures/legacy-headlamp
+          kubectl apply -k k8s/optional/monitor
           kubectl -n finance rollout status deploy/finance-headlamp --timeout=180s
           kubectl -n finance rollout status deploy/finance-alert-monitor --timeout=180s
           viewer=system:serviceaccount:finance:finance-headlamp-viewer

@@ -36,10 +36,9 @@ PostgreSQL、Redis、Alert Monitor、應用部署分支與資料庫 Job 保持�
 
 ## Headlamp 切換
 
-ASUS 單機已有舊版時，可從根目錄執行 `bash scripts/cutover_headlamp.sh --apply` 完成檢查、安裝和切換。成功後跳到建立 token 和轉發兩行。
-
-保留舊版配置與服務，僅縮為零。不要同時套用舊版 optional/headlamp。
-如果此叢集沒有舊版，跳過前兩行。
+已啟用 infra-headlamp 的叢集可直接跳到「登入 Dashboard」。首次安裝時，
+若有舊版 finance-headlamp，先縮為零並確認舊 Pod 已退出。保留設定供回復。
+沒有舊版時跳過前兩行。
 
 ```sh
 kubectl -n finance scale deployment/finance-headlamp --replicas=0
@@ -47,14 +46,23 @@ kubectl -n finance rollout status deployment/finance-headlamp --timeout=90s
 make helm-headlamp
 kubectl get nodes --as=system:serviceaccount:finance:dashboard-viewer
 kubectl -n finance auth can-i get secrets --as=system:serviceaccount:finance:dashboard-viewer
+```
+
+預期可列出節點，Secrets 回答 no。
+
+## 登入 Dashboard
+
+```sh
 kubectl -n finance create token dashboard-viewer --duration=15m
 kubectl -n finance port-forward --address=127.0.0.1 service/infra-headlamp 4466:80
 ```
 
-預期可列出節點，Secrets 回答 no。只在本機 http://127.0.0.1:4466 使用 token，
+只在本機 http://127.0.0.1:4466 使用 token，
 不要貼到對話、截圖或 Git。選 Nodes 看節點，選 finance 看應用。metrics-server 可用時
 才有即時用量。Viewer 不具寫入、讀取 Secret 或 Pod 日誌權限。
 舊帳戶綁定不會自動移除，確認無其他使用者後再另行清理。
+
+## 回復舊版
 
 若切換失敗，先確認實際建立的物件。暫停 infra-headlamp Kustomization，再暫停
 HelmRelease。待 controller 完成當前操作，縮停新版且確認 Pod 已退出才恢復舊版。
