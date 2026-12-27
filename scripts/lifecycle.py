@@ -79,8 +79,11 @@ def install(k):
 
 def dry_run(k, obj):
     label = obj['kind'] + '/' + obj['metadata']['name']
+    # The Job controller generates immutable selectors and pod labels on
+    # creation. Reusing the creator's field manager can prune them on reapply.
+    manager = 'finance-job-preview' if obj['kind'] == 'Job' else 'kustomize-controller'
     try:
-        k.run('apply', '--server-side', '--field-manager=kustomize-controller',
+        k.run('apply', '--server-side', '--field-manager=' + manager,
               '--dry-run=server', '-f', '-', input=json.dumps(obj))
     except RuntimeError as exc:
         # API errors may contain the entire pod template. Report a category only.

@@ -64,6 +64,11 @@ jobs:
           make flux-check
           kubectl get runtimeclass nvidia
           make flux-preview
+          # Existing Job with server-generated immutable labels. Never start a migration.
+          git show origin/deploy/homelab:migration/job.json | jq '.spec.suspend = true' |
+            kubectl apply --server-side --field-manager=kustomize-controller -f -
+          make flux-preview
+          test "$(kubectl -n finance get jobs -o json | jq '[.items[] | select(.spec.suspend == true)] | length')" = 1
           test -z "$(kubectl -n finance get deploy stt-ai-worker --ignore-not-found -o name)"
           if systemctl is-active docker.service; then exit 1; fi
       - name: Reconcile current, previous and restored digests without starting applications

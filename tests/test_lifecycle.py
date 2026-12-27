@@ -57,3 +57,11 @@ class LifecycleTests(unittest.TestCase):
             ops.dry_run(self.k, {'kind': 'Job', 'metadata': {'name': 'finance-schema'}})
         self.assertIn('Job/finance-schema (immutable)', str(ctx.exception))
         self.assertNotIn('private', str(ctx.exception))
+
+    def test_job_preview_retains_controller_ownership(self):
+        for kind, manager in [('Job', 'finance-job-preview'), ('Deployment', 'kustomize-controller')]:
+            ops.dry_run(self.k, {'kind': kind, 'metadata': {'name': 'test'}})
+            args = self.k.run.call_args.args
+            self.assertIn('--field-manager=' + manager, args)
+            self.assertIn('--dry-run=server', args)
+            self.assertNotIn('--force-conflicts', args)
