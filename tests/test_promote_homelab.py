@@ -70,3 +70,95 @@ class DeploymentTests(unittest.TestCase):
         state["database"]["digest"] = "latest"
         with self.assertRaises(ValueError):
             migration_files(state)
+
+
+class PromotionRemoteTests(unittest.TestCase):
+    def setUp(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from scripts.promote_homelab import git
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(tmp.name)
+        self.git = git
+        git("init", "-q", "--bare", "remote")
+        git("init", "-q", "-b", "main", "work")
+        os.chdir("work")
+        git("remote", "add", "origin", "../remote")
+        git("config", "user.name", "tester")
+        git("config", "user.email", "test@example.org")
+        self.files = Path("artifacts")
+        self.first = self.advance()
+        self.publish("a", "scraper", "stt-worker")
+        self.initial = self.tip()
+
+    def advance(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "build")
+        self.git("push", "-q", "origin", "main")
+        return self.git("rev-parse", "HEAD")
+
+    def tip(self):
+        return self.git("ls-remote", "origin", "refs/heads/deploy/homelab").split()[0]
+
+    def state(self):
+        import json
+        return json.loads(self.git("show", self.tip() + ":release.json"))
+
+    def publish(self, digit, *services):
+        from scripts.promote_homelab import promote
+        expected = []
+        for service in (*services, "database"):
+            folder = self.files / ("digest-" + service)
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "digest.txt").write_text("sha256:" + digit * 64)
+            expected.append({"service": service})
+        promote(self.files, expected)
+
+    def test_atomic_retry_stale_and_invalid(self):
+        from scripts.promote_homelab import promote
+        self.advance()
+        self.publish("b", "scraper")
+        self.assertEqual(self.state()["stt-worker"]["source"], self.first)
+        before = self.tip()
+        latest = self.advance()
+        with self.assertRaises(ValueError):
+            self.publish("z", "scraper")
+        (self.files / "digest-stt-worker/digest.txt").unlink()
+        with self.assertRaises(FileNotFoundError):
+            promote(self.files, [{"service": "stt-worker"}])
+        self.assertEqual(before, self.tip())
+        self.publish("c", "scraper", "stt-worker")
+        final = self.tip()
+        self.assertEqual(self.git("rev-parse", final + "^"), before)
+        self.assertTrue(all(v["source"] == latest for v in self.state().values()))
+        self.publish("c", "scraper", "stt-worker")
+        self.git("checkout", "-q", self.first)
+        self.publish("a", "scraper", "stt-worker")
+        self.assertEqual(final, self.tip())
+
+    def test_real_non_fast_forward_retry(self):
+        from unittest.mock import patch
+        import subprocess
+        other = self.advance()
+        self.publish("b", "stt-worker")
+        competing = self.tip()
+        # Rewind only the disposable bare fixture before simulating another writer.
+        self.git("--git-dir=../remote", "update-ref", "refs/heads/deploy/homelab", self.initial)
+        latest = self.advance()
+        run = subprocess.run
+        attempts = []
+
+        def race(cmd, **kwargs):
+            if cmd[:2] == ["git", "push"]:
+                if not attempts:
+                    run(["git", "push", "origin", competing + ":refs/heads/deploy/homelab"], check=True)
+                attempts.append(1)
+            return run(cmd, **kwargs)
+
+        with patch("subprocess.run", race):
+            self.publish("c", "scraper")
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(self.state()["stt-worker"]["source"], other)
+        self.assertEqual(self.state()["scraper"]["source"], latest)
