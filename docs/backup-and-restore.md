@@ -96,7 +96,7 @@ make k8s-status
 make k8s-logs K8S_APP=stt-ai-worker
 ```
 
-新 homelab uploads PVC 會先由維護 Pod 在 GPU 節點掛載。
+新 homelab uploads PVC 首次還原前請確認 GPU 節點已標記 finance.node/role=gpu。PVC 會先由維護 Pod 在 GPU 節點掛載。
 既有 local-path PVC 保留原節點位置，不會因還原或改 labels 自動搬到另一台。
 若要換節點，先規劃新的 PVC／PV 與 placement，再還原到新的 volume。
 使用 CPU 測試叢集時，所有相關 make 指令都帶 `K8S_OVERLAY=cpu`。
