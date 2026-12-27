@@ -48,3 +48,16 @@ make flux-suspend 依序暫停應用與 schema，保留服務、資料、來源�
 作業完成後先檢查最新 release，再 make flux-resume，接著重新驗收。
 若 migration 失敗，保留依賴，查 finance-schema conditions 及 Job，修正原因並以新 commit
 發布新的 Job。不要刪除 PVC。回退應用映像不會反向執行 Alembic。
+
+## 回滾應用版本
+
+1. 先確認沒有進行中的工作。用 make flux-suspend 暫停兩項同步。暫停期間 CI 仍會發布。
+2. 執行 `git fetch origin deploy/homelab` 和 `git log --format='%H %s' origin/deploy/homelab`。
+   在 Actions 的 Rollback homelab 選 main，expected 填最新部署 SHA，target 填歷史部署 SHA，
+   兩者均為 40 位。保留 apply 關閉並檢查兩服務 digest、GHCR 可用性和設定相容性。
+3. 再用相同輸入開啟 apply。新 commit 只替換應用映像和來源紀錄，保留 ConfigMap、
+   Job 和資料庫版本。僅接受移除執行期 DDL 後且 migration 目錄相同的版本。
+   若有人搶先發布，重新預覽，禁止強推。
+4. 核對遠端 HEAD 仍為新 commit 後執行 make flux-resume、make flux-reconcile 和
+   make flux-status，等待兩個 revision 一致，再執行 make k8s-verify。確認資源足夠才跑 GPU smoke。
+   要恢復原版可對原 expected 重新預覽回滾。後續由新的 main 發布接續，單服務發布只更新該服務。
