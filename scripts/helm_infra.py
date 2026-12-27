@@ -36,9 +36,11 @@ def create_missing(k, objects):
     pending = []
     for obj in objects:
         body = json.dumps(obj)
-        existing = k.run('get', '-f', '-', '--ignore-not-found', '-o', 'json', input=body)
-        if existing.strip():
-            actual = json.loads(existing)
+        resource = {'CustomResourceDefinition': 'crd', 'ServiceAccount': 'serviceaccount',
+                    'Deployment': 'deployment', 'Kustomization': KS,
+                    'GitRepository': 'gitrepositories.source.toolkit.fluxcd.io'}[obj['kind']]
+        actual = lookup(k, resource, obj['metadata']['name'])
+        if actual is not None:
             spec = actual.get('spec', {})
             if obj['kind'] in ('GitRepository', 'Kustomization'):
                 if spec.get('suspend') or any(spec.get(key) != value for key, value in obj['spec'].items()

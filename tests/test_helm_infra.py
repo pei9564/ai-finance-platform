@@ -44,4 +44,13 @@ class HelmTests(unittest.TestCase):
             h.guard(k, 'monitoring')
         k.run.return_value = '{"spec":{"suspend":true}}'
         with self.assertRaises(h.CheckFailed):
-            h.create_missing(k, [{'kind': 'Kustomization', 'spec': {}}])
+            h.create_missing(k, [{'kind': 'Kustomization', 'metadata': {'name': 'test'}, 'spec': {}}])
+
+    def test_second_install_uses_named_resource_and_does_not_write(self):
+        k = Mock()
+        obj = {'kind': 'Deployment', 'metadata': {'name': 'helm-controller'},
+               'spec': {'template': {'spec': {'containers': [{'image': h.IMAGE}]}}}}
+        k.run.return_value = json.dumps(obj)
+        h.create_missing(k, [obj])
+        k.run.assert_called_once_with('get', 'deployment', 'helm-controller', '-n',
+                                      'flux-system', '--ignore-not-found', '-o', 'json')
