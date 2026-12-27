@@ -2,7 +2,7 @@
   "apiVersion": "batch/v1",
   "kind": "Job",
   "metadata": {
-    "name": "finance-schema-6faa93189ae0bde4",
+    "name": "finance-schema-20ede8ef205ad30e",
     "namespace": "finance"
   },
   "spec": {
@@ -29,7 +29,7 @@
         "containers": [
           {
             "name": "alembic",
-            "image": "ghcr.io/pei9564/ai-finance-platform/database@sha256:40bc24e8bad0e4e626d24b646bb6256c507be168a9265fe55bf190cb84f51005",
+            "image": "ghcr.io/pei9564/ai-finance-platform/database@sha256:d26c43cf5ffeeb58fc9fe9cf473c895b15c549a81b2e8aef45a9eb6b603f40d9",
             "securityContext": {
               "allowPrivilegeEscalation": false,
               "readOnlyRootFilesystem": true,

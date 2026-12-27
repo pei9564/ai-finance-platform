@@ -89,7 +89,7 @@
                 }
               }
             ],
-            "image": "ghcr.io/pei9564/ai-finance-platform/scraper@sha256:a1ebb5988f7352741c6e5793e38e54f4f2364b82666ce02202e40f58b2d026bb",
+            "image": "ghcr.io/pei9564/ai-finance-platform/scraper@sha256:ac13120a76943dabdb99c6491c9e38e36510bc5035bed41afbd0e6b9b799a535",
             "livenessProbe": {
               "httpGet": {
                 "path": "/healthz",

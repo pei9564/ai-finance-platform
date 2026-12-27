@@ -1,14 +1,14 @@
 {
   "scraper": {
-    "digest": "sha256:a1ebb5988f7352741c6e5793e38e54f4f2364b82666ce02202e40f58b2d026bb",
-    "source": "6faa93189ae0bde49413d6d8ec305d7e6a9bd0f3"
+    "digest": "sha256:ac13120a76943dabdb99c6491c9e38e36510bc5035bed41afbd0e6b9b799a535",
+    "source": "20ede8ef205ad30e96399d6e98b927717282f94b"
   },
   "stt-worker": {
-    "digest": "sha256:3743f59bb2062ee4964fbed8b1cc287afdf63eb93576ab61bf2c93508a01faec",
-    "source": "6faa93189ae0bde49413d6d8ec305d7e6a9bd0f3"
+    "digest": "sha256:c9eb8e31524c91962ad5598c8043891b76085925a5975b434201976fb299c574",
+    "source": "20ede8ef205ad30e96399d6e98b927717282f94b"
   },
   "database": {
-    "digest": "sha256:40bc24e8bad0e4e626d24b646bb6256c507be168a9265fe55bf190cb84f51005",
-    "source": "6faa93189ae0bde49413d6d8ec305d7e6a9bd0f3"
+    "digest": "sha256:d26c43cf5ffeeb58fc9fe9cf473c895b15c549a81b2e8aef45a9eb6b603f40d9",
+    "source": "20ede8ef205ad30e96399d6e98b927717282f94b"
   }
 }
