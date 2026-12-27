@@ -1,29 +1,30 @@
-# 選配工具
+# Optional resources
 
-此處的 Kustomize 資源需個別管理。Dashboard 請使用 [Headlamp Helm 套件](../helm/README.md)。
+**English** · [繁體中文](README.zh-TW.md)
+
+Manage these Kustomize resources individually. Use the [Headlamp chart](../helm/README.md) for the dashboard.
 
 ## Alert Monitor
 
-監控只可讀取 finance-scraper-service Deployment，並經內部 DNS
-存取 stt-ai-worker:8000 的 /metrics 和 /jobs。預設寫入日誌。需要外送時在
-app-secrets 設定 ALERT_WEBHOOK_URL，變更後重啟 monitor。避免將網址寫入 Git。
+The monitor can read the `finance-scraper-service` Deployment and calls `/metrics` and `/jobs` on `stt-ai-worker:8000` through cluster DNS. It logs by default. For external alerts, set `ALERT_WEBHOOK_URL` in `app-secrets` and restart the monitor. Keep the URL private.
+
 ```sh
 kubectl diff -k k8s/optional/monitor
 ```
 
-核對差異後安裝並查看日誌。
+Review the diff before installing and following logs.
 
 ```sh
 kubectl apply -k k8s/optional/monitor
 kubectl -n finance logs -f deployment/finance-alert-monitor
 ```
 
-僅在停用監控時移除資源。
+Remove these resources only when retiring monitoring.
 
 ```sh
 kubectl delete -k k8s/optional/monitor
 ```
 
-## 外部 vLLM
+## External vLLM
 
-先在私人部署副本檢查 [Service 與端點](vllm-external/service.yaml)，替換範例位址。確認叢集能連到模型服務後，再設定 `VLLM_BASE_URL` 和 `VLLM_MODEL`。實際內網位址與金鑰請勿提交。
+Replace example addresses in a private copy of the [Service and endpoints](vllm-external/service.yaml). Verify connectivity from the cluster before configuring `VLLM_BASE_URL` and `VLLM_MODEL`. Keep private addresses and credentials out of Git.

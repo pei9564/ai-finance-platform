@@ -1,29 +1,23 @@
-# K3s 部署
+# K3s deployment
 
-使用 Linux K3s Server 內建 containerd。Ubuntu 是實測環境，版本見
-[基礎設施依賴表](requirements.yaml)。管理端需 Git、Make、Python 3.11+、
-PyYAML、kubectl 與 Flux CLI。從 repo 根目錄操作。使用獨立 kubeconfig 時先設定
-`export KUBECONFIG=/absolute/path` 並選定 context。Make 另接受 KUBE_CONFIG、KUBE_CONTEXT。
-若在 K3s 主機 使用 `export KUBECTL='sudo k3s kubectl'`，下方獨立 kubectl 也要換成 sudo k3s kubectl。
+**English** · [繁體中文](README.zh-TW.md)
 
-## 已有叢集
+Use K3s on Linux with its bundled containerd. Ubuntu is the tested environment. Check the [version matrix](requirements.yaml). The management host needs Git, Make, Python 3.11+, PyYAML, kubectl and Flux CLI. Work from the repository root. Set `export KUBECONFIG=/absolute/path` and select the context, or use `KUBE_CONFIG` and `KUBE_CONTEXT` with Make. On a K3s host, set `export KUBECTL='sudo k3s kubectl'` and replace standalone `kubectl` with `sudo k3s kubectl`.
 
-先執行 `make k8s-target` 確認 context，再用 `make flux-status` 和 `make k8s-verify` 查看部署。從 [Headlamp](helm/README.md#登入-dashboard) 的 Nodes 查看節點。
+## Existing clusters
 
-| 角色 | 工作負載 | 限制 |
+Check `make k8s-target` before running `make flux-status` and `make k8s-verify`. Open Nodes in [Headlamp](helm/README.md#dashboard-sign-in) to inspect placement.
+
+| Role | Workloads | Requirements |
 |---|---|---|
-| GPU 控制平面 | STT、PostgreSQL、Redis | NVIDIA runtime 與本機 PVC，單機部署時也執行 Scraper |
-| 選配 CPU worker | Scraper | 需標籤、污點與 [Flux 補丁](gitops/README.md#選配第二節點)，重建叢集後需重設 |
+| GPU control plane | STT, PostgreSQL, Redis and Scraper on single-node installs | NVIDIA runtime and local PVCs |
+| Optional CPU worker | Scraper | Label, taint and [Flux patch](gitops/README.md#optional-second-node). Reapply after rebuilding the cluster. |
 
-## 首次部署
+## First deployment
 
-### 1. 確認 GPU 與建立命名空間
+### 1. Check the GPU and create the namespace
 
-GPU 機需 NVIDIA Driver、Container Toolkit、nvidia runtime 和 Device Plugin。
-先安裝 runtime 再啟動 K3s，確認能看到 RuntimeClass nvidia 和一張可排程 GPU。
-實測環境使用 v0.17.0。新節點可標記 finance.node/role=gpu 後檢視 [Device Plugin 安裝條件](addons/nvidia-device-plugin/README.md)。
-make k8s-gpu-install 是尚未實機驗收的 v0.20.1，請勿直接覆蓋現有版本。
-doctor 會對候選版本回報差異，驗收後才更新基準。
+Install the NVIDIA driver, Container Toolkit and runtime before starting K3s. Configure the device plugin and verify the `nvidia` RuntimeClass and one schedulable GPU. The tested plugin is v0.17.0. Review the [candidate prerequisites](addons/nvidia-device-plugin/README.md) for new nodes. `make k8s-gpu-install` uses unverified v0.20.1. Avoid overwriting the installed version. Doctor reports this difference until hardware validation updates the baseline.
 
 ```sh
 make k8s-target
@@ -31,17 +25,16 @@ make doctor ROLE=gpu PHASE=pre
 make k8s-init
 ```
 
-### 2. 建立應用與映像拉取憑證
+### 2. Create application and registry credentials
 
 ```sh
 umask 077
 cp -n k8s/secrets.yaml.example k8s/secrets.yaml
-# 編輯 POSTGRES_USER、POSTGRES_PASSWORD、POSTGRES_DB、GITHUB_TOKEN、VLLM_API_KEY
+# Edit POSTGRES_USER、POSTGRES_PASSWORD、POSTGRES_DB、GITHUB_TOKEN、VLLM_API_KEY
 kubectl apply -f k8s/secrets.yaml
 ```
 
-首次建立 ghcr-cred 時，以 getpass 輸入具 packages 讀取權限的 PAT。
-請勿將產生的 Secret 寫入 Git。
+For the first `ghcr-cred` setup, enter a PAT with package read access at the prompt. Keep generated Secrets out of Git.
 
 ```sh
 python3 - <<'PY' | kubectl -n finance create -f -
@@ -53,7 +46,7 @@ print(json.dumps(dict(apiVersion='v1', kind='Secret', metadata={'name':'ghcr-cre
 PY
 ```
 
-### 3. 初始化資料服務並啟用 Flux
+### 3. Bootstrap data services and enable Flux
 
 ```sh
 make k8s-bootstrap
@@ -64,31 +57,23 @@ make flux-check
 make flux-preview
 ```
 
-核對預覽的來源版本、映像與目標後再啟用同步。
+Review the source revision, images and target before enabling reconciliation.
 
 ```sh
 make flux-enable
 make doctor ROLE=gpu PHASE=post
 ```
 
-k8s-init 只補 Namespace 和 stt-uploads。k8s-bootstrap 補缺少的 PostgreSQL、Redis、
-Services 和這兩項資源，保留既有規格。舊入口 k8s-deploy 同義。Flux 已接管、
-暫停或查詢失敗即停止。stt-uploads 可等 STT 排程後才 Bound。
-CPU overlay 只供離線渲染與隔離測試。兩種 overlay 共用名稱，勿整份套到正式叢集。
-操作與失敗復原見 [GitOps](gitops/README.md)。
+`k8s-init` creates only missing namespace and upload claim resources. `k8s-bootstrap` also creates missing PostgreSQL, Redis and Services while preserving existing specs. The legacy `k8s-deploy` target is equivalent. Bootstrap stops if Flux owns the deployment, is suspended or cannot be queried. The upload claim may stay Pending until STT is scheduled.
 
-## 環境調整
+The CPU overlay is for offline rendering and isolated tests. Both overlays share resource names. Never apply an entire overlay to a live cluster. See [GitOps recovery](gitops/README.md).
 
-設定改動請走 PR。發布時產生帶 hash 的 ConfigMap。只有 infra 變更時不會自動發布。
-預設發布移除互斥的 data/gpu selector。可[將 Scraper 排程到第二節點](gitops/README.md#選配第二節點)。外部 vLLM 請先調整 optional/vllm-external 的位址，
-獨立套用該服務並驗證 Pod 連線，再設定 VLLM_BASE_URL 和 VLLM_MODEL。
+## Configuration
 
-## 儲存與移轉
+Submit changes through PRs. Releases generate hashed ConfigMaps. Infrastructure-only changes do not publish application images. Release rendering removes conflicting data/GPU selectors. Use the [second-node instructions](gitops/README.md#optional-second-node) to place Scraper separately. For external vLLM, customize `optional/vllm-external` privately, apply it separately and verify pod connectivity before setting `VLLM_BASE_URL` and `VLLM_MODEL`.
 
-pg-data-postgres-0 與 stt-uploads 使用 local-path，綁定原節點。
-/opt/hf-cache 可重建。從舊 Compose 移轉時先停止舊寫入者和排程，保留原 Volume、
-資料庫 dump 與 uploads。分別還原至隔離副本，核對 schema、同鍵異值、外鍵與序列。
-已有資料時僅合併缺漏列，先驗證重跑零新增並備份正式庫。舊 dump 無法當成完整 K3s bundle。
-詳見[備份與復原](../docs/backup-and-restore.md)及[選配工具](optional/README.md)。
+## Storage and migration
 
-第三方套件採用 [Flux HelmRelease](helm/README.md)，依需求個別啟用。
+`pg-data-postgres-0` and `stt-uploads` use node-local storage. The `/opt/hf-cache` cache can be rebuilt. When migrating from Compose, stop old writers and schedules. Preserve volumes, dumps and uploads. Restore separate copies and check schemas, conflicting keys, foreign keys and sequences. Back up the target, merge only missing rows and verify a second pass adds nothing. Legacy dumps lack the full K3s backup bundle.
+
+See [backup and recovery](../docs/backup-and-restore.md), [optional resources](optional/README.md) and [individually enabled Helm releases](helm/README.md).

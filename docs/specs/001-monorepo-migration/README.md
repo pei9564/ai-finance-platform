@@ -1,28 +1,30 @@
-# Monorepo 整併驗收
+# Monorepo acceptance criteria
 
-使用一份 checkout 完成 Scraper 和 STT 的開發、測試與建置，讓跨服務變更能在合併前一起驗證。保留兩個部署單位、現有資料卷和映像名稱。詳見[架構決策](../../adr/001-migrate-to-monorepo.md)與[發布風險](../../threat-models/ci-cd-supply-chain.md)。
+**English** · [繁體中文](README.zh-TW.md)
 
-## 現行建置規則
+One checkout builds and tests both services together while preserving separate deployments, volumes and image names. See the [architecture decision](../../adr/001-migrate-to-monorepo.md) and [release risks](../../threat-models/ci-cd-supply-chain.md).
 
-[CI 路徑判斷](../../../scripts/ci/changes.py) 決定映像與 E2E 範圍。PR 只驗證。合併到 main 後，有映像變更才發布並更新 [Flux 部署分支](../../../k8s/gitops/README.md)。
+## Build rules
 
-| 變更 | 建置 | 跨服務 E2E |
+[CI routing](../../../scripts/ci/changes.py) selects images and browser tests. Pull requests validate only. A merge to `main` publishes images and updates the [Flux branch](../../../k8s/gitops/README.md) when an image build is required.
+
+| Change | Images | E2E |
 |---|---|---|
-| 只有 scraper 程式碼 | Scraper、Database | 執行 |
-| 只有 stt-worker 程式碼 | STT、Database | 執行 |
-| 兩個服務、共用程式或映像建置流程 | 三個映像 | 執行 |
-| 只有 database 程式碼 | Database | 執行 |
-| E2E 程式或 e2e.yml | 無 | 執行 |
-| 只有 Markdown或 Kustomize | 無 | 略過 |
-| 手動執行 Platform CI | 三個映像，禁止發布 | 執行 |
+| Scraper code | Scraper, Database | Run |
+| STT code | STT, Database | Run |
+| Both services, shared code or image workflow | All three | Run |
+| Database code only | Database | Run |
+| E2E code or e2e.yml | None | Run |
+| Markdown or Kustomize only | None | Skip |
+| Manual Platform CI | All three, publishing disabled | Run |
 
-## 驗收步驟
+## Acceptance steps
 
-1. 執行 `git merge-base --is-ancestor 26febfe HEAD` 及 `git merge-base --is-ancestor 7d7c854 HEAD`。兩個指令都應成功。
-2. 執行 `python3 -m unittest discover -s tests` 驗證建置選擇、映像版本檢查和管理腳本。
-3. 執行 `make k8s-check` 離線渲染所有 overlay。
-4. 在各服務目錄依 CI 使用隔離環境執行 pytest。資料庫測試只使用新建的測試 PostgreSQL。
-5. 依 [E2E 說明](../../../e2e/README.md) 執行瀏覽器測試。確認轉錄、重試、中斷恢復、閱讀及匯出。
-6. 在 PR 檢查本次差異對應的建置結果，確認發布工作被略過。實際發布、GPU 推論與叢集部署另行驗證。
+1. Verify both histories with `git merge-base --is-ancestor 26febfe HEAD` and `git merge-base --is-ancestor 7d7c854 HEAD`.
+2. Run `python3 -m unittest discover -s tests` for build selection, image checks and tooling.
+3. Render all overlays offline with `make k8s-check`.
+4. Run pytest in each service using isolated CI environments and disposable databases.
+5. Follow the [browser guide](../../../e2e/README.md) to verify transcription, retry, recovery, reading and export.
+6. Check the selected builds and skipped publication on the PR. Verify publishing, GPU inference and deployment separately.
 
-跨服務測試失敗時，先比對 UI、API 與測試所用的版本。不得移除驗收條件以使整併通過。
+When integration fails, compare UI, API and test revisions before debugging. Keep acceptance checks intact.
