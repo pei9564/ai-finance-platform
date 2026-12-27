@@ -11,8 +11,11 @@ import os
 import httpx
 
 from finance_scraper.domain import AIConfig
+from finance_scraper.observability import request_id_var
 
 logger = logging.getLogger(__name__)
+
+_unsupported_template_gateways: set[str] = set()
 
 DEFAULT_SYSTEM_PROMPT = "你是一位資深軟體工程師，專門為技術團隊整理技術情報。"
 
@@ -20,11 +23,15 @@ DEFAULT_SYSTEM_PROMPT = "你是一位資深軟體工程師，專門為技術團�
 class LLMGatewayClient:
     def __init__(self, config: AIConfig):
         self.config = config
+        self.timeout = float(os.environ.get('LLM_TIMEOUT_SECONDS', '120'))
+        if not 0 < self.timeout <= 900:
+            raise ValueError('LLM_TIMEOUT_SECONDS must be between 0 and 900')
         # env var 覆蓋 config（真實的內部 gateway 位址/金鑰放 .env，不進公開 repo）
         self.base_url = os.environ.get("VLLM_BASE_URL", config.vllm_base_url)
         self.model = os.environ.get("VLLM_MODEL", config.vllm_model)
         self.api_key = os.environ.get("VLLM_API_KEY", "EMPTY")
         self._model_cache: str | None = None
+        self.last_completion: dict = {}
 
     def chat(
         self,
@@ -46,15 +53,33 @@ class LLMGatewayClient:
             # 關掉 thinking 速度也快很多。內部 gateway 已實測支援此 kwarg。
             "chat_template_kwargs": {"enable_thinking": False},
         }
-        with httpx.Client(timeout=120) as client:
+        if self.base_url in _unsupported_template_gateways:
+            payload.pop("chat_template_kwargs", None)
+        with httpx.Client(timeout=self.timeout) as client:
             resp = client.post(
                 f"{self.base_url}/chat/completions",
                 json=payload,
-                headers={"Authorization": f"Bearer {self.api_key}"},
+                headers={"Authorization": f"Bearer {self.api_key}", "X-Request-ID": request_id_var.get()},
             )
+            rejection = resp.text.lower() if resp.status_code == 400 else ""
+            if ("chat_template_kwargs" in payload and "chat_template_kwargs" in rejection
+                    and any(word in rejection for word in ("unknown", "unsupported", "unrecognized", "not permitted"))):
+                # Some compatible gateways forward only standard request fields.
+                # Retry only an explicit rejection of this optional extension.
+                _unsupported_template_gateways.add(self.base_url)
+                payload.pop("chat_template_kwargs")
+                resp = client.post(
+                    f"{self.base_url}/chat/completions", json=payload,
+                    headers={"Authorization": f"Bearer {self.api_key}", "X-Request-ID": request_id_var.get()},
+                )
             resp.raise_for_status()
             data = resp.json()
-            choice = data["choices"][0]
+            try:
+                choice = data["choices"][0]
+                if not isinstance(choice['message'].get('content'), str):
+                    raise ValueError()
+            except (KeyError, IndexError, TypeError, ValueError) as exc:
+                raise ValueError('LLM 回覆格式無效，請確認模型或 gateway 設定') from exc
             msg = choice["message"]
             # gateway 偶爾會回 content=null(過載 / 內部錯誤),先轉空字串再 strip,
             # 否則上層會吃到 NoneType.strip 例外
@@ -68,6 +93,11 @@ class LLMGatewayClient:
                     f"LLM 回傳空 content(finish_reason={choice.get('finish_reason')}, "
                     f"reasoning_chars={reasoning_len}) — 可能 max_tokens 太低"
                 )
+            if not content:
+                raise ValueError('LLM 回覆為空，請調整 token 上限或稍後重試')
+            self.last_completion = {'model': data.get('model') or payload['model'],
+                                    'finish_reason': choice.get('finish_reason'),
+                                    'output_truncated': choice.get('finish_reason') == 'length'}
             return content
 
     def _model_name(self) -> str:
@@ -78,7 +108,7 @@ class LLMGatewayClient:
         with httpx.Client(timeout=10) as client:
             resp = client.get(
                 f"{self.base_url}/models",
-                headers={"Authorization": f"Bearer {self.api_key}"},
+                headers={"Authorization": f"Bearer {self.api_key}", "X-Request-ID": request_id_var.get()},
             )
             resp.raise_for_status()
             self._model_cache = resp.json()["data"][0]["id"]
@@ -96,7 +126,7 @@ class LLMGatewayClient:
             with httpx.Client(timeout=timeout) as client:
                 resp = client.get(
                     f"{self.base_url}/models",
-                    headers={"Authorization": f"Bearer {self.api_key}"},
+                    headers={"Authorization": f"Bearer {self.api_key}", "X-Request-ID": request_id_var.get()},
                 )
                 resp.raise_for_status()
             return True

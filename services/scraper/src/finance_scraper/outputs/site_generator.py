@@ -14,6 +14,7 @@ DATA_URL_PREFIX = "/output/weekly/"
 # 單一事實來源 — 新增 SourceType 時只需在這裡補一筆 label，tab 與徽章
 # 顏色（CSS 端）也會自動套用。
 SOURCE_LABELS: dict[str, str] = {
+    "release": "📦 GitHub Release",
     "news": "📰 新聞",
     "paper": "📄 論文",
     "finance": "💰 財經",
@@ -167,6 +168,14 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   }
   @media (max-width:380px) { .workspace-bar { height:auto; flex-wrap:wrap; padding:15px 0; gap:10px; }.workspace-actions { width:100%; justify-content:space-between; } }
   @media (prefers-reduced-motion:reduce) { * { transition:none!important; scroll-behavior:auto!important; } }
+  .reading-source-edit { display:block; margin-bottom:8px; text-decoration:none; }
+  .reading-category-child { padding-left:26px; }
+  .feed-row.category-drop { outline:2px dashed var(--green); outline-offset:-2px; }
+  .event-category-move { cursor:grab; }
+  #event-category-dialog { border:1px solid var(--line); border-radius:12px; padding:20px; max-width:min(90vw,420px); }
+  #event-category-dialog::backdrop { background:rgba(0,0,0,.32); }
+  #event-category-dialog select { display:block; width:100%; padding:8px; margin:8px 0 16px; }
+  #event-category-dialog form { margin:0; }
 </style>
 </head>
 <body>
@@ -183,6 +192,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   <div id="sidebar-scroll">
     <div class="nav-label">我的資訊庫</div>
     <button class="bookmarks-toggle-btn" id="bookmarks-toggle-btn" onclick="toggleBookmarksMode()">⭐ 我的收藏</button>
+    <a class="bookmarks-toggle-btn" href="/tracking">今日待讀</a>
+    <a class="bookmarks-toggle-btn reading-source-edit" href="/tracking/sources">閱讀來源編輯</a>
     <nav id="daily-sidebar" aria-label="資訊來源"><div id="feed-list"></div></nav>
     <div id="collections-sidebar" style="display:none">
       <div id="collection-list"></div>
@@ -229,6 +240,15 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     <div id="collection-content"></div>
   </section>
 </main>
+<dialog id="event-category-dialog" aria-labelledby="event-category-title">
+  <form id="event-category-form">
+    <h2 id="event-category-title">移動文章</h2>
+    <label>閱讀分類<select id="event-category-select"></select></label>
+    <div role="alert" id="event-category-error" hidden></div>
+    <button class="quiet-btn" type="button" id="event-category-cancel">取消</button>
+    <button class="quiet-btn" type="submit" id="event-category-save">儲存</button>
+  </form>
+</dialog>
 <div id="toast" role="status" hidden></div>
 
 <script>
@@ -242,6 +262,7 @@ const SOURCE_LABELS = {
   youtube_fin: "📺 YT 財經",
   podcast_tech: "🎙️ Podcast 科技",
   podcast_fin: "🎙️ Podcast 財經",
+  release: "📦 GitHub Release",
 };
 // sidebar 分群:三類 — 財經 / 科技 / 技術
 const SOURCE_CATEGORY = {
@@ -252,6 +273,7 @@ const SOURCE_CATEGORY = {
   youtube_tech: "科技",
   podcast_tech: "科技",
   paper: "技術",
+  release: "技術",
 };
 // sidebar 每行的 source-type 標籤 — 同類型不同主題(財經/科技)共用同一 label,
 // 因為點進去之後 event card 自帶 origin/feed_name 不用再在 sidebar 重複
@@ -263,6 +285,7 @@ const SOURCE_ROW_LABEL = {
   podcast_tech: "Podcast",
   podcast_fin: "Podcast",
   paper: "研究論文",
+  release: "專案更新",
 };
 // 每個分類的處理鏈 / 手動觸發說明 — 點 ⓘ 顯示
 // 結構化的 source 說明 — 每個 source 統一四欄(來源/蒐集/流程/備註),
@@ -387,7 +410,10 @@ let currentReleasesDays = 180;
 let BOOKMARKED_UIDS = new Set();
 let mode = "daily";
 // currentFeed: {source, feed_name} 或 {source:null, feed_name:null} 表全部
-let currentFeed = { source: null, feed_name: null };
+let currentFeed = { source: null, feed_name: null, category_id: null };
+let readingCategories = [];
+let draggedEvent = null;
+let categoryEvent = null;
 // currentFeedData: {source, feed_name, groups: [{date, events, missing}]}
 let currentFeedData = null;
 let currentCollection = null;       // collection 物件
@@ -464,13 +490,20 @@ async function loadBookmarkUids() {
 
 async function initDaily() {
   try {
-    const res = await fetch("/api/feeds?" + Date.now());
+    const [res, categories] = await Promise.all([
+      fetch("/api/feeds?" + Date.now()),
+      fetch("/api/reading-categories", { cache: "no-store" }).catch(() => null),
+    ]);
     if (!res.ok) throw new Error('load failed');
     const data = await res.json();
     FEEDS = data.feeds || [];
+    if (categories?.ok) readingCategories = (await categories.json()).categories;
+    if (currentFeed.category_id && !readingCategories.some(c => c.id === currentFeed.category_id)) {
+      currentFeed = { source: null, feed_name: null, category_id: null };
+    }
     renderFeedSidebar();
     // 預設選 currentFeed(初值是「全部」);polling 重跑後重入會保留當前選取
-    await selectFeed(currentFeed.source, currentFeed.feed_name);
+    await selectFeed(currentFeed.source, currentFeed.feed_name, currentFeed.category_id);
   } catch {
     document.getElementById('feed-content').setAttribute('aria-busy', 'false');
     document.getElementById('feed-content').innerHTML = richEmptyHtml({icon:'↻', title:'暫時無法載入內容', sub:'請確認服務連線後重試。', cta:{label:'重新載入',onclick:'initDaily()'}});
@@ -539,6 +572,39 @@ function renderFeedSidebar() {
     '<span class="feed-count">' + totals.count + '</span>';
   allRow.onclick = () => selectFeed(null, null);
   list.appendChild(allRow);
+  if (readingCategories.length) {
+    const heading = document.createElement("div");
+    heading.className = "feed-source-label";
+    heading.textContent = "閱讀分類";
+    list.appendChild(heading);
+    for (const root of readingCategories.filter(c => !c.parent_id)) {
+      for (const category of [root, ...readingCategories.filter(c => c.parent_id === root.id)]) {
+        const row = document.createElement("button");
+        row.className = "feed-row" + (category.parent_id ? " reading-category-child" : "");
+        row.dataset.key = "category|" + category.id;
+        row.textContent = category.name;
+        row.onclick = () => selectFeed(null, null, category.id);
+        row.ondragover = event => {
+          if (!draggedEvent) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          row.classList.add("category-drop");
+        };
+        row.ondragleave = () => row.classList.remove("category-drop");
+        row.ondrop = async event => {
+          event.preventDefault();
+          row.classList.remove("category-drop");
+          const uid = event.dataTransfer.getData("application/x-reading-event");
+          if (!uid || uid !== draggedEvent) return;
+          try {
+            await moveEventCategory(uid, category.id);
+            await selectFeed(null, null, category.id);
+          } catch (error) { window.alert(error.message); }
+        };
+        list.appendChild(row);
+      }
+    }
+  }
 
   // 依 category 分群,組內再依 source 收斂(同 source 多 feeds 合併為一行)
   const groups = new Map();  // cat -> Map<source, [feeds]>
@@ -587,16 +653,19 @@ function escapeHtml(s) {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
-async function selectFeed(source, feed_name) {
+async function selectFeed(source, feed_name, category_id = null) {
   const request = ++feedRequest;
   document.getElementById('feed-content').setAttribute('aria-busy', 'true');
-  currentFeed = { source, feed_name };
+  currentFeed = { source, feed_name, category_id };
   document.querySelectorAll(".feed-row").forEach(x =>
-    x.classList.toggle("active", x.dataset.key === feedKey(source, feed_name)));
+    x.classList.toggle("active", x.dataset.key === (category_id ? "category|" + category_id : feedKey(source, feed_name))));
 
   const params = new URLSearchParams();
+  if (category_id) params.set("category_id", category_id);
   if (source !== null) params.set("source", source);
   if (feed_name !== null) params.set("feed_name", feed_name);
+  const linkedEvent = new URL(location.href).searchParams.get("event");
+  if (source === null && feed_name === null && !category_id && linkedEvent) params.set("event_uid", linkedEvent);
   params.set("_", Date.now());
   try {
     const res = await fetch("/api/feeds/events?" + params.toString());
@@ -622,7 +691,9 @@ function renderFeedView() {
   const events = allGroups.flatMap(g => g.events);
   const total = events.length;
   const ready = events.filter(e => (e.ai_summary || '').trim()).length;
-  const title = feedDisplayLabel(currentFeedData.source, currentFeedData.feed_name);
+  const category = readingCategories.find(c => c.id === currentFeedData.category_id);
+  const title = category ? readingCategoryLabel(category) :
+    feedDisplayLabel(currentFeedData.source, currentFeedData.feed_name);
   header.innerHTML = '<p class="eyebrow">YOUR READING SPACE</p><h2>' + escapeHtml(title) + '</h2>' +
     '<p class="sub">把財經、科技與研究，整理成一份專屬於你的閱讀清單。</p>' +
     '<div class="overview">' + [[total,'已蒐集內容','▤'],[total-ready,'等待處理','◷'],[ready,'可以開始閱讀','✓']].map(([n,label,icon]) =>
@@ -630,7 +701,9 @@ function renderFeedView() {
   const query = searchQuery.trim().toLocaleLowerCase();
   const groups = allGroups.map(g => ({...g, events:g.events.filter(e => {
     const hasSummary = !!(e.ai_summary || '').trim();
-    const matches = !query || [e.title,e.feed_name,e.body,e.ai_summary,SOURCE_LABELS[e.source]].some(v => (v||'').toLocaleLowerCase().includes(query));
+    const matches = !query || [e.title,e.url,e.feed_name,e.body,e.ai_summary,SOURCE_LABELS[e.source]].some(v => (v||'').toLocaleLowerCase().includes(query));
+    const linked = new URL(location.href).searchParams.get('event');
+    if (linked === e.uid) return true;
     const state=readingStates[e.uid]||{};
     const readingMatch=readingFilter==='hidden'?state.hidden:!state.hidden&&(readingFilter==='all'||(readingFilter==='unread'?!state.read:readingFilter==='read'?state.read:state.later));
     return readingMatch && matches && (contentFilter === 'all' || (contentFilter === 'ready' ? hasSummary : !hasSummary));
@@ -665,6 +738,7 @@ function renderFeedView() {
       btn.dataset.date,
       currentFeedData.source,
       currentFeedData.feed_name,
+      currentFeedData.category_id,
     );
   };
 }
@@ -699,7 +773,7 @@ function dateGroupHtml(g, isFirst) {
 
 async function reloadCurrentFeed() {
   if (!currentFeedData) return;
-  await selectFeed(currentFeedData.source, currentFeedData.feed_name);
+  await selectFeed(currentFeedData.source, currentFeedData.feed_name, currentFeedData.category_id);
 }
 
 async function initCollections() {
@@ -917,12 +991,13 @@ async function runToday() {
   }
 }
 
-async function triggerStage(stage, date, source, feed_name) {
+async function triggerStage(stage, date, source, feed_name, categoryId) {
   // stage = "translate" | "summarize" — 對應 /api/translate-day | /api/summarize-day
   const params = new URLSearchParams({ date });
+  if (categoryId) params.set("category_id", categoryId);
   if (source) params.set("source", source);
   if (feed_name !== null && feed_name !== undefined) params.set("feed_name", feed_name);
-  const scope = (source || "all") + (feed_name ? "/" + feed_name : "");
+  const scope = (categoryId ? "閱讀分類" : source || "all") + (feed_name ? "/" + feed_name : "");
   updateStatusBar({ running: true, date, mode: stage + ":" + scope });
   try {
     const res = await fetch("/api/" + stage + "-day?" + params.toString(),
@@ -970,7 +1045,7 @@ function pollSttStatus(btn, uid) {
         clearInterval(timer);
         btn.textContent = "✅ 已轉錄 (" + (s.length || 0) + " 字)";
         // 重抓當前 feed 讓卡片更新(body 出現 → STT 按鈕消失)
-        if (currentFeed) selectFeed(currentFeed.source, currentFeed.feed_name);
+        if (currentFeed) selectFeed(currentFeed.source, currentFeed.feed_name, currentFeed.category_id);
       } else if (s.status === "error") {
         clearInterval(timer);
         btn.textContent = "❌ " + (s.error || "失敗");
@@ -1335,6 +1410,61 @@ function processingDetailsHtml(e) {
     rows.map(row => '<p>' + esc(row) + '</p>').join('') + '</div></details>';
 }
 
+function readingCategoryLabel(category) {
+  const parent = readingCategories.find(c => c.id === category.parent_id);
+  return parent ? parent.name + " / " + category.name : category.name;
+}
+
+async function moveEventCategory(uid, categoryId) {
+  const response = await fetch("/api/reading-categories/events/" + encodeURIComponent(uid), {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ category_id: categoryId }),
+  });
+  if (!response.ok) throw new Error((await response.json()).detail || "無法移動文章。");
+}
+
+function chooseEventCategory(button) {
+  categoryEvent = button.dataset.eventCategoryUid;
+  const select = document.getElementById("event-category-select");
+  const options = [new Option("依來源分類", ""), ...readingCategories.map(c =>
+    new Option(readingCategoryLabel(c), c.id)
+  )];
+  select.replaceChildren(...options);
+  select.value = button.dataset.eventCategory || "";
+  document.getElementById("event-category-error").hidden = true;
+  document.getElementById("event-category-dialog").showModal();
+}
+
+document.getElementById("event-category-cancel").onclick = () => document.getElementById("event-category-dialog").close();
+document.getElementById("event-category-form").onsubmit = async event => {
+  event.preventDefault();
+  const select = document.getElementById("event-category-select");
+  const errorBox = document.getElementById("event-category-error");
+  const save = document.getElementById("event-category-save");
+  save.disabled = true;
+  try {
+    await moveEventCategory(categoryEvent, select.value || null);
+    document.getElementById("event-category-dialog").close();
+    await reloadCurrentFeed();
+  } catch (error) {
+    errorBox.textContent = error.message;
+    errorBox.hidden = false;
+  } finally {
+    save.disabled = false;
+  }
+};
+document.addEventListener("dragstart", event => {
+  const item = event.target.closest("[data-event-category-uid]");
+  if (!item) return;
+  draggedEvent = item.dataset.eventCategoryUid;
+  event.dataTransfer.setData("application/x-reading-event", draggedEvent);
+  event.dataTransfer.effectAllowed = "move";
+});
+document.addEventListener("dragend", () => {
+  draggedEvent = null;
+  document.querySelectorAll(".category-drop").forEach(row => row.classList.remove("category-drop"));
+});
+
 function cardHtml(e) {
   let origin = "";
   if (e.source === "paper") origin = esc((e.categories || []).slice(0, 2).join(", "));
@@ -1394,7 +1524,11 @@ function cardHtml(e) {
   const exports = e.uid ? `<details class="card-menu"><summary aria-label="更多文章操作" title="更多操作">⋯</summary><div class="card-menu-panel">
     <a href="/api/events/${encodeURIComponent(e.uid)}/export?format=markdown">下載 Markdown</a>
     <a href="/api/events/${encodeURIComponent(e.uid)}/export?format=json">下載 JSON</a>${deleteBtn}</div></details>` : '';
-  const rightActions = [sttBtn, copyBtn, star, exports].filter(Boolean).join('');
+  const move = e.uid && readingCategories.length ?
+    `<button class="quiet-btn event-category-move" draggable="true"
+      data-event-category-uid="${esc(e.uid)}" data-event-category="${esc(e.reading_category_id || "")}"
+      title="拖曳至側欄分類，或點擊選擇" onclick="chooseEventCategory(this)">移動分類</button>` : "";
+  const rightActions = [sttBtn, copyBtn, star, move, exports].filter(Boolean).join('');
   const tags = (e.tags || []).length
     ? `<div class="card-tags">${e.tags.map(t => "#" + esc(t)).join(" ")}</div>` : "";
   let summary = e.ai_summary
@@ -1690,6 +1824,7 @@ function saveReadingView() {
         ...old,
         source: currentFeed.source,
         feed: currentFeed.feed_name,
+        category: currentFeed.category_id,
         query: searchQuery,
         filter: contentFilter,
         reading: readingFilter,
@@ -1701,9 +1836,11 @@ function restoreReadingView() {
   try {
     const state = JSON.parse(localStorage.getItem(readingKey) || '{}');
     if (!state || typeof state !== 'object') return;
+    if (new URL(location.href).searchParams.has('event')) return;
     if (state.source === null || typeof state.source === 'string')
       currentFeed = {
         source: state.source,
+        category_id: state.category || null,
         feed_name: typeof state.feed === 'string' ? state.feed : null,
       };
     if (typeof state.query === 'string') {
@@ -1724,7 +1861,7 @@ function restoreReadingPosition() {
   try {
     const state = JSON.parse(localStorage.getItem(readingKey) || '{}');
     const card = [...document.querySelectorAll('[data-reading-uid]')].find(
-      (c) => c.dataset.readingUid === state.uid,
+      (c) => c.dataset.readingUid === (new URL(location.href).searchParams.get('event') || state.uid),
     );
     if (card) {
       const group = card.closest('details');

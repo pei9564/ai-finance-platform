@@ -134,3 +134,13 @@ CI 跑完測試後才 build image 並發佈到 GHCR。
 ## 授權
 
 MIT
+
+## 閱讀台與來源管理
+
+- 首頁 `/` 保留月報、GitHub Releases、收藏與 STT 入口。從側欄選取分類，可以拖曳文章或按「移動分類」調整歸屬。
+- 「閱讀來源編輯」`/tracking/sources` 支援 RSS、YouTube、Podcast、公開網頁及 GitHub 專案。可預覽、調整關鍵字、暫停或單獨更新。首次初始化會把 config/repos.yaml 的預設來源寫入 PostgreSQL，之後以資料庫清單為準。
+- 「今日待讀」`/tracking` 可回饋興趣、檢視精選、加入本週計畫、記錄筆記，並讓模型整理附來源段落的中文摘要。尚未收集文章時可先到來源頁手動更新。
+- 每個來源的更新頻率會存入資料庫。背景排程預設關閉，需在 Scraper 環境設定 `TRACKING_SCHEDULER_ENABLED=1` 才會執行。手動更新不受影響。
+- `/metrics` 和 `/api/diagnostics` 提供程序與任務狀態。管理介面和 API 供受信任的內網使用。
+
+資料表由平台 Alembic 管理。要跑含來源、閱讀偏好及分類的測試，先在隔離的 PostgreSQL 15 執行平台 database 目錄的 `alembic upgrade head`，再設定 `TEST_PG_DSN` 執行 `uv run --frozen python -m pytest -q`。測試會清空測試資料表，請勿連線正式資料庫。

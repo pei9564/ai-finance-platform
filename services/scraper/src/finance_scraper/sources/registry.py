@@ -7,14 +7,15 @@ orchestrator 不需更動。enabled 旗標在此解析,orchestrator 只看得到
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
 from finance_scraper.domain import AppConfig, Secrets, SourceType
 from finance_scraper.interfaces import LLMGateway, ProcessingStep, SourceCollector
 
 from .base import SourceUnit
 from .finance import FinanceCollector
+from .github.subscription_releases import GitHubReleaseCollector
 from .media import MediaCollector
 from .news import NewsCollector
 from .paper import PaperCollector
@@ -52,12 +53,15 @@ COLLECTOR_FACTORIES: dict[str, Callable[[BuildDeps], SourceCollector]] = {
     "youtube_fin": _media_factory(SourceType.YOUTUBE_FIN, "youtube_fin"),
     "podcast_tech": _media_factory(SourceType.PODCAST_TECH, "podcast_tech"),
     "podcast_fin": _media_factory(SourceType.PODCAST_FIN, "podcast_fin"),
+    "release": lambda d: GitHubReleaseCollector(
+        d.secrets.github_token, d.config.repos, d.lookback,
+    ),
 }
 
 
 def _non_en_feed_names(config: AppConfig) -> set[str]:
     """匯整所有非英文 feed 名稱(news/finance RSS + 4 個 media channel),供 TranslateStep 跳過。"""
-    feeds = [*config.news.rss_feeds, *config.finance.rss_feeds]
+    feeds = [*config.news.rss_feeds, *config.finance.rss_feeds, *config.news.web_pages, *config.finance.web_pages]
     media_channels = (
         config.media.youtube_tech.channels
         + config.media.youtube_fin.channels

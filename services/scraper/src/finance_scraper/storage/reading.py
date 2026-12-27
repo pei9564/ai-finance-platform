@@ -1,5 +1,6 @@
 """Single-user reading state, persisted independently of refreshed event content."""
 import json
+from datetime import UTC, datetime
 
 from .db import get_pool
 
@@ -12,6 +13,8 @@ async def list_states():
 
 async def update(uid: str, fields: dict):
     pool = await get_pool()
+    if fields.get("later"):
+        fields = {**fields, "saved_at": datetime.now(UTC).isoformat()}
     value = await pool.fetchval('''
         INSERT INTO event_reading(event_uid, state)
         SELECT $1, $2::jsonb WHERE EXISTS (SELECT 1 FROM events WHERE uid=$1)

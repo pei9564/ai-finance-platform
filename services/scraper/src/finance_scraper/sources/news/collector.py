@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import feedparser
 import httpx
@@ -38,6 +38,8 @@ class NewsCollector:
             except Exception as e:
                 logger.error(f"RSS '{feed_cfg.name}' 收集失敗：{e}")
 
+        from .web_pages import collect_pages
+        events.extend(collect_pages(self.config.web_pages))
         logger.info(f"News 收集完成：{len(events)} 筆")
         return events
 
@@ -46,7 +48,7 @@ class NewsCollector:
     # ------------------------------------------------------------------
 
     def _fetch_hackernews(self) -> list[RawNewsEvent]:
-        since = datetime.now(timezone.utc) - timedelta(days=self.lookback_days)
+        since = datetime.now(UTC) - timedelta(days=self.lookback_days)
         params = {
             "tags": "story",
             "numericFilters": f"created_at_i>{int(since.timestamp())},points>{self.config.hackernews_min_score}",
@@ -88,9 +90,17 @@ class NewsCollector:
     # ------------------------------------------------------------------
 
     def _fetch_rss(self, feed_cfg) -> list[RawNewsEvent]:
-        since = datetime.now(timezone.utc) - timedelta(days=self.lookback_days)
+        since = datetime.now(UTC) - timedelta(days=self.lookback_days)
 
-        feed = feedparser.parse(feed_cfg.url)
+        if feed_cfg.managed:
+            from finance_scraper.services.source_discovery import fetch_public
+            data, _ = fetch_public(feed_cfg.url)
+            feed = feedparser.parse(data)
+        else:
+            feed = feedparser.parse(feed_cfg.url)
+        if getattr(feed_cfg, 'managed', False) and not feed.get('version') and not feed.entries:
+            from finance_scraper.services.source_discovery import DiscoveryError
+            raise DiscoveryError('來源不是可讀取的 RSS，請檢查訂閱網址。')
         if feed.bozo and not feed.entries:
             logger.warning(f"RSS 解析錯誤 ({feed_cfg.name})：{feed.bozo_exception}")
             return []
@@ -113,7 +123,7 @@ class NewsCollector:
             events.append(RawNewsEvent(
                 title=title,
                 url=url,
-                created_at=published or datetime.now(timezone.utc),
+                created_at=published or datetime.now(UTC),
                 body=summary,
                 body_lang=feed_cfg.lang if summary else None,
                 feed_name=feed_cfg.name,
@@ -130,7 +140,7 @@ class NewsCollector:
             if struct:
                 try:
                     from time import mktime
-                    return datetime.fromtimestamp(mktime(struct), tz=timezone.utc)
+                    return datetime.fromtimestamp(mktime(struct), tz=UTC)
                 except Exception:
                     pass
         return None

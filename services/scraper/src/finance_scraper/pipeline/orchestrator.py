@@ -6,6 +6,7 @@ client 全由 main.py 透過 registry 注入。
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from typing import Any
 
 from finance_scraper.domain import ClassifiedEvent, FilterConfig, RawEvent, SummarizedEvent
@@ -26,6 +27,7 @@ class Pipeline:
         daily_summarizer: DailySummarizer,
         processed_cache: dict[tuple[str, str], dict[str, Any]] | None = None,
     ):
+        self.failed = False
         self.source_units = source_units
         self.output_writers = output_writers
         self.filter_config = filter_config
@@ -57,7 +59,7 @@ class Pipeline:
 
         summarized = self._process_per_source(classified)
         _progress.update({"phase": "summarize"})
-        daily_summary = self._summarize_daily(classified)
+        daily_summary = self._summarize_daily(summarized)
         _progress.update({"phase": "output"})
         await self._write_outputs(summarized, daily_summary, day_str)
         _progress.update({"phase": "done"})
@@ -113,6 +115,7 @@ class Pipeline:
             logger.info("Stage 3 完成：分類完成")
             return classified
         except Exception as e:
+            self.failed = True
             logger.error(f"Stage 3 分類失敗：{e}")
             return []
 
@@ -130,6 +133,12 @@ class Pipeline:
         cache_hits = 0
         for i, event in enumerate(classified, 1):
             cached = self.processed_cache.get((event.source_type.value, event.url))
+            snapshot = event.processing.get('web_page')
+            if snapshot and cached:
+                if snapshot.get('content_sha256') != cached.get('processing', {}).get('web_page', {}).get('content_sha256'):
+                    cached = None
+                elif cached.get('created_at'):
+                    event = event.model_copy(update={'created_at': cached['created_at']})
             is_translated = bool(cached and cached.get("body_lang") == "zh")
             has_summary = bool(cached and (cached.get("ai_summary") or "").strip())
             if cached and (is_translated or has_summary):
@@ -164,10 +173,10 @@ class Pipeline:
         return result
 
     # ------------------------------------------------------------------
-    # Stage 5: 跨來源日報摘要（吃 classified，與重構前行為一致）
+    # Stage 5: 跨來源日報摘要（使用處理後的正文與快取內容）
     # ------------------------------------------------------------------
 
-    def _summarize_daily(self, classified: list[ClassifiedEvent]) -> str:
+    def _summarize_daily(self, classified: Sequence[ClassifiedEvent]) -> str:
         try:
             summary = self.daily_summarizer.summarize(classified)
             logger.info("Stage 5 完成：日報摘要產生")
@@ -191,4 +200,6 @@ class Pipeline:
                 await writer.write(events, daily_summary, day_str)
                 logger.info(f"輸出 '{writer.name}' 完成")
             except Exception as e:
+                if writer.name == "web":
+                    self.failed = True
                 logger.error(f"輸出 '{writer.name}' 失敗：{e}")

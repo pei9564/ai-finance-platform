@@ -21,6 +21,7 @@ from .events import (
     RawEvent,
     RawNewsEvent,
     RawPaperEvent,
+    RawReleaseEvent,
     SummarizedEvent,
 )
 from .secrets import Secrets
@@ -48,6 +49,7 @@ __all__ = [
     "RawEvent",
     "RawNewsEvent",
     "RawPaperEvent",
+    "RawReleaseEvent",
     "SummarizedEvent",
     "Secrets",
 ]

@@ -5,6 +5,7 @@ This controller stays in the test suite and is never shipped in app images.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import signal
 import subprocess
@@ -104,6 +105,8 @@ def scraper_app():
 
     class FixtureLLM:
         def chat(self, prompt, max_tokens=600, **kwargs):
+            if "READING_NOTE_JSON" in prompt:
+                return json.dumps({"what":"這篇文章整理了實用的產業背景。", "detail":"可進一步閱讀來源提供的背景與脈絡。", "evidence_id":[1,2]}, ensure_ascii=False)
             if "英文標題" in prompt:
                 return "測試財報"
             if "英文文章內文" in prompt:
@@ -111,6 +114,37 @@ def scraper_app():
             return SUMMARY
     async def load_llm():
         return FixtureLLM(), SimpleNamespace(ai=AIConfig(llm_call_delay_seconds=0, summary_profiles={"youtube_fin": SummaryProfile(instruction="摘要逐字稿")}))
+    from finance_scraper.services import source_discovery
+    real_fetch = source_discovery.fetch_public
+    def fixture_fetch(url):
+        if url.startswith('https://tracking.example/'):
+            if url.endswith('/broken'):
+                raise source_discovery.DiscoveryError('來源目前無法讀取，請稍後重試。')
+            if url.endswith('/home'):
+                return b'<html><head><title>Fixture home</title><link rel="alternate" type="application/rss+xml" href="/feed" title="Fixture RSS" /></head></html>', url
+            if url.endswith('/page'):
+                return b'<html><body><article><p>' + b'An informative readable article about the economy. ' * 20 + b'</p></article></body></html>', url
+            enclosure = b'<enclosure url="https://tracking.example/audio.mp3" type="audio/mpeg" />' if url.endswith('/podcast') else b''
+            return b'<rss version="2.0"><channel><title>Fixture tracking feed</title><item><title>Newest story</title><link>https://tracking.example/story</link><description>Fixture article body.</description>' + enclosure + b'</item></channel></rss>', url
+        if url == 'https://www.youtube.com/@trackingfixture':
+            return b'{"channelId":"UCaaaaaaaaaaaaaaaaaaaaaa"}', url
+        if url == 'https://www.youtube.com/feeds/videos.xml?channel_id=UCaaaaaaaaaaaaaaaaaaaaaa':
+            return b'<rss version="2.0"><channel><title>Fixture YouTube</title><item><title>Newest video</title></item></channel></rss>', url
+        return real_fetch(url)
+    source_discovery.fetch_public = fixture_fetch
+    from finance_scraper import main
+    from finance_scraper.domain import Secrets
+    main.load_dotenv = lambda: None
+    main.load_secrets = lambda: Secrets(github_token='fixture')
+    main.LLMGatewayClient = lambda config: SimpleNamespace(health=lambda: False)
+    async def fixture_spawn(date, tracking_ids=None):
+        try:
+            await asyncio.sleep(0.05)
+            await main.run_pipeline(tracking_ids)
+            server._run_state.update(running=False, error=None)
+        except Exception as exc:
+            server._run_state.update(running=False, error=str(exc))
+    server._spawn_pipeline = fixture_spawn
     server._load_llm = load_llm
     return server.app
 
@@ -126,6 +160,31 @@ async def seed():
         "body": "", "body_lang": None, "ai_summary": "",
     }])
     await close_pool()
+
+
+async def seed_briefing():
+    from datetime import timedelta
+    from finance_scraper.domain import AppConfig
+    from finance_scraper.storage import close_pool, daily, tracking, reading
+    from finance_scraper.storage.db import get_pool
+    await tracking.ensure_defaults(AppConfig(repos=[]))
+    sources=[]
+    for i in range(3):
+        sources.append(await tracking.create(dict(kind='github' if i==2 else 'rss',source='release' if i==2 else ('news' if i==0 else 'finance'),name=['Fixture AI','Fixture Finance','Fixture Project'][i],url=['https://tracking.example/brief-ai','https://tracking.example/brief-fin','https://github.com/fixture/engine'][i],enabled=True,lang='en',pinned=i==0,group=['AI／工程','財經／總經','開源專案'][i],metadata={})))
+    now=datetime.now(timezone.utc)
+    events=[]
+    for i in range(16):
+        source=sources[i%2]
+        events.append(dict(uid='brief-'+str(i),source=source['source'],type='Article',title='AI semiconductor research receives a major practical deployment guide' if i<2 else 'Independent industry report number '+str(i),url='https://tracking.example/story-'+str(i),created_at=(now-timedelta(minutes=i)).isoformat(),feed_name=source['name'],body='<p>Useful background for readers. More context.</p>',processing={'tracking_id':source['id']}))
+    events.append(dict(uid='brief-project',source='release',type='Release',title='Fixture Engine version 2',url='https://github.com/fixture/engine/releases/2',created_at=now.isoformat(),repo='fixture/engine',body='Release notes',processing={'tracking_id':sources[2]['id']}))
+    events.append(dict(uid='brief-old',source='news',type='Article',title='Saved from last month',url='https://tracking.example/old',created_at=(now-timedelta(days=30)).isoformat(),feed_name=sources[0]['name'],body='A saved article.',processing={'tracking_id':sources[0]['id']}))
+    await daily.upsert_run(now.date().isoformat(),'Fixture daily summary',events)
+    await reading.update('brief-old',{'later':True})
+    pool=await get_pool()
+    for event in events:
+        await pool.execute('INSERT INTO source_articles(source_id,event_uid) VALUES($1,$2)',event['processing']['tracking_id'],event['uid'])
+    await close_pool()
+    return {'sources':sources}
 
 
 def supervise():
@@ -165,13 +224,17 @@ def supervise():
     def ready():
         return {"status": "ready"}
 
+    @controller.post("/seed-briefing")
+    def briefing_seed():
+        return asyncio.run(seed_briefing())
+
     @controller.post("/reset")
     def reset():
         stop("scraper")
         stop("stt", force=True)
         marker.unlink(missing_ok=True)
         with psycopg.connect(os.environ["DB_URL"]) as conn:
-            conn.execute("TRUNCATE jobs, transcripts, events, daily_runs, bookmarks, monthly_digests RESTART IDENTITY CASCADE")
+            conn.execute("TRUNCATE briefing_editions, briefing_preferences, tracked_sources, tracking_state, reading_categories, jobs, transcripts, events, daily_runs, bookmarks, monthly_digests RESTART IDENTITY CASCADE")
         for path in uploads.iterdir():
             path.unlink()
         asyncio.run(seed())
@@ -216,7 +279,7 @@ def supervise():
         binding = subprocess.check_output(["docker", "port", container, "5432/tcp"], text=True).strip()
         dsn = f"postgresql://e2e:e2e@{binding}/e2e"
         os.environ.update(DB_URL=dsn, PG_DSN=dsn, DEVICE="cpu", MODEL="fixture", UPLOAD_DIR=str(uploads),
-                          E2E_HOLD_MARKER=str(marker), STT_BASE_URL=f"http://127.0.0.1:{STT_PORT}", STT_LANGUAGE="", RETENTION_DAYS="7")
+                          E2E_HOLD_MARKER=str(marker), STT_BASE_URL=f"http://127.0.0.1:{STT_PORT}", STT_LANGUAGE="", RETENTION_DAYS="7", TRACKING_SCHEDULER_ENABLED="0")
         deadline = time.monotonic() + 30
         while True:
             try:

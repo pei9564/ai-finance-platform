@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import arxiv
@@ -96,12 +96,12 @@ class PaperCollector:
             sort_order=arxiv.SortOrder.Descending,
         )
 
-        cutoff = datetime.now(timezone.utc) - timedelta(days=self.lookback_days)
+        cutoff = datetime.now(UTC) - timedelta(days=self.lookback_days)
         seen: set[str] = set()
         events: list[RawPaperEvent] = []
 
         for result in client.results(search):
-            if result.published.replace(tzinfo=timezone.utc) < cutoff:
+            if result.published.replace(tzinfo=UTC) < cutoff:
                 break
             arxiv_id = result.entry_id.split("/")[-1] if result.entry_id else ""
             if arxiv_id in seen:
@@ -110,7 +110,7 @@ class PaperCollector:
             events.append(RawPaperEvent(
                 title=result.title.replace("\n", " ").strip(),
                 url=result.entry_id,
-                created_at=result.published.replace(tzinfo=timezone.utc),
+                created_at=result.published.replace(tzinfo=UTC),
                 body=result.summary.replace("\n", " ").strip() if result.summary else None,
                 body_lang="en",  # arXiv 摘要一律英文
                 authors=[a.name for a in result.authors[:5]],
@@ -141,13 +141,13 @@ class PaperCollector:
             try:
                 published = datetime.fromisoformat(published_str.replace("Z", "+00:00"))
             except (AttributeError, ValueError):
-                published = datetime.now(timezone.utc)
+                published = datetime.now(UTC)
 
             authors = [a.get("name", "") for a in paper.get("authors", [])[:5] if a.get("name")]
             events.append(RawPaperEvent(
                 title=(paper.get("title") or item.get("title") or "").strip(),
                 url=f"https://arxiv.org/abs/{arxiv_id}",
-                created_at=published.astimezone(timezone.utc),
+                created_at=published.astimezone(UTC),
                 body=(paper.get("summary") or item.get("summary") or "").strip() or None,
                 body_lang="en",  # HF Daily Papers 摘要也是英文
                 authors=authors,

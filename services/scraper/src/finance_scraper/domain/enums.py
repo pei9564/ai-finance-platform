@@ -12,6 +12,7 @@ class SourceType(str, Enum):
     YOUTUBE_FIN = "youtube_fin"
     PODCAST_TECH = "podcast_tech"
     PODCAST_FIN = "podcast_fin"
+    RELEASE = "release"
 
 
 MEDIA_SOURCE_TYPES: frozenset[SourceType] = frozenset({
@@ -27,6 +28,7 @@ class EventType(str, Enum):
     PAPER = "Paper"
     VIDEO = "Video"
     PODCAST = "Podcast"
+    RELEASE = "Release"
 
 
 class ImpactLevel(str, Enum):

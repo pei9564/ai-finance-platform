@@ -28,6 +28,8 @@ class FinanceCollector(NewsCollector):
                 events.extend(self._fetch_rss(feed_cfg))
             except Exception as e:
                 logger.error(f"Finance RSS '{feed_cfg.name}' 收集失敗：{e}")
+        from finance_scraper.sources.news.web_pages import collect_pages
+        events.extend(collect_pages(self.config.web_pages))
         for ev in events:
             ev.source_type = SourceType.FINANCE
         logger.info(f"Finance 收集完成：{len(events)} 筆")
