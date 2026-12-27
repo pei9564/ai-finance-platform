@@ -27,6 +27,8 @@ def release_resources(state):
     resources = []
     configs = set()
     for service, release in sorted(state.items()):
+        if service == "database":
+            continue
         deployment, container = TARGETS[service]
         obj = objects["Deployment", deployment]
         pod = obj["spec"]["template"]["spec"]
@@ -48,11 +50,25 @@ def deployments(state):
     return [r for r in release_resources(state) if r["kind"] == "Deployment"]
 
 
+def migration_files(state):
+    release = state["database"]
+    digest = release["digest"]
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise ValueError("Invalid migration digest")
+    job = yaml.safe_load((Path(__file__).resolve().parents[1] / "k8s/gitops/job.yaml").read_text())
+    job["metadata"]["name"] += "-" + release["source"][:16]
+    pod = job["spec"]["template"]["spec"]
+    pod["containers"][0]["image"] = "ghcr.io/pei9564/ai-finance-platform/database@" + digest
+    return {"migration/job.json": job, "migration/kustomization.yaml": {
+        "apiVersion": "kustomize.config.k8s.io/v1beta1",
+        "kind": "Kustomization", "resources": ["job.json"]}}
+
+
 def promote(artifacts, expected):
     candidates = {}
     for target in expected:
         service = target["service"]
-        if service not in TARGETS:
+        if service not in TARGETS and service != "database":
             raise ValueError(f"Unexpected service: {service}")
         digest = (artifacts / f"digest-{service}" / "digest.txt").read_text().strip()
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
@@ -83,9 +99,11 @@ def promote(artifacts, expected):
         if state == before:
             return
 
+        if state["database"]["source"] != source:
+            raise RuntimeError("Stale promotion: rerun from current main")
         with TemporaryDirectory() as temp:
             index = {**os.environ, "GIT_INDEX_FILE": str(Path(temp) / "index")}
-            files = {"release.json": state}
+            files = {"release.json": state, **migration_files(state)}
             resources = release_resources(state)
             names = [item["metadata"]["name"] + ".json" for item in resources]
             files.update(zip(names, resources))

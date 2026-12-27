@@ -36,3 +36,27 @@ kubectl -n finance get deployment finance-scraper-service stt-ai-worker
 Flux readiness covers rollout. Audio transcription acceptance is a
 separate check. To pause promotion into the cluster, suspend the Flux
 Kustomization before reverting or investigating a bad release.
+
+## Schema rollout
+
+Each application release builds the database image from the same checkout.
+Database-only changes also trigger promotion. CI runs the PostgreSQL tests
+before publication. The generated migration/ directory contains one Job per
+release, named by source SHA and pinned to the database digest. The root
+resource list excludes it. finance-schema waits for completion. The
+finance-homelab Kustomization depends on finance-schema on the same GitRepository.
+
+For the first transition, verify a current database backup and rehearse
+upgrade twice on an isolated restore. Before merging the CI change, add
+the finance-schema dependency to the running finance-homelab Kustomization.
+Expect DependencyNotReady while the dependency is absent. Existing Pods
+stay in service. Verify no release bypasses the dependency before continuing.
+After CI publishes migration/job.json, review the digest, Secret key references
+and server dry run. Apply homelab.yaml to enable the migration. This writes
+to PostgreSQL. Confirm both Kustomizations report Ready at the same revision,
+then verify alembic_version and application readiness.
+
+On failure inspect the finance-schema conditions and Job logs. Keep the
+dependency in place. Correct the cause and publish a new commit to create
+a fresh Job. A failed Job has no automatic retry. A Git revert does not
+reverse database changes. Suspend both Kustomizations during recovery.

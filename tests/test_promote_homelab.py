@@ -42,3 +42,31 @@ class DeploymentTests(unittest.TestCase):
                 self.assertEqual(pod["runtimeClassName"], "nvidia")
                 self.assertEqual(c["resources"]["limits"]["nvidia.com/gpu"], 1)
                 self.assertEqual({v["name"] for v in c["volumeMounts"]}, {"uploads", "hf-cache"})
+
+    def test_migration_is_separate_and_required(self):
+        from pathlib import Path
+        import yaml
+        from scripts.promote_homelab import migration_files, release_resources
+
+        state = {name: {"digest": "sha256:" + "a" * 64, "source": "b" * 40}
+                 for name in ("database", "scraper", "stt-worker")}
+        self.assertNotIn("Job", [r["kind"] for r in release_resources(state)])
+        files = migration_files(state)
+        self.assertEqual(files["migration/kustomization.yaml"]["resources"], ["job.json"])
+        job = files["migration/job.json"]
+        self.assertEqual(job["metadata"]["name"], "finance-schema-" + "b" * 16)
+        pod = job["spec"]["template"]["spec"]
+        self.assertFalse(pod["automountServiceAccountToken"])
+        c = pod["containers"][0]
+        self.assertTrue(c["image"].endswith("/database@" + state["database"]["digest"]))
+        env = {e["name"]: e for e in c["env"]}
+        for name in ("PGUSER", "PGDATABASE", "PGPASSWORD"):
+            self.assertEqual(env[name]["valueFrom"]["secretKeyRef"]["name"], "app-secrets")
+        _, apps, schema = yaml.safe_load_all(Path("k8s/gitops/homelab.yaml").read_text())
+        self.assertEqual(apps["spec"]["dependsOn"], [{"name": schema["metadata"]["name"]}])
+        self.assertEqual(schema["spec"]["sourceRef"], apps["spec"]["sourceRef"])
+        self.assertEqual(schema["spec"]["path"], "./migration")
+        self.assertTrue(schema["spec"]["wait"])
+        state["database"]["digest"] = "latest"
+        with self.assertRaises(ValueError):
+            migration_files(state)
