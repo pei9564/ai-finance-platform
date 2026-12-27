@@ -1,4 +1,4 @@
-# K3s 單機部署
+# K3s 部署
 
 使用 Linux K3s Server 內建 containerd。Ubuntu 是實測環境，版本見
 [基礎設施依賴表](requirements.yaml)。管理端需 Git、Make、Python 3.11+、
@@ -54,7 +54,7 @@ CPU overlay 只供離線渲染與隔離測試。兩種 overlay 共用名稱，�
 ## 環境調整
 
 設定改動請走 PR。發布時產生帶 hash 的 ConfigMap。只有 infra 變更時不會自動發布。
-單機發布移除互斥的 data/gpu selector。外部 vLLM 請先調整 optional/vllm-external 的位址，
+預設發布移除互斥的 data/gpu selector。可[將 Scraper 排程到第二節點](gitops/README.md#選配第二節點)。外部 vLLM 請先調整 optional/vllm-external 的位址，
 獨立套用該服務並驗證 Pod 連線，再設定 VLLM_BASE_URL 和 VLLM_MODEL。
 
 ## 儲存與移轉

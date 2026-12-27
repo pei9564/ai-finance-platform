@@ -1,0 +1,26 @@
+# Optional merge patch for the application Flux Kustomization only.
+spec:
+  patches:
+    - target:
+        group: apps
+        version: v1
+        kind: Deployment
+        namespace: finance
+        name: finance-scraper-service
+      patch: |-
+        - op: add
+          path: /spec/strategy
+          value:
+            type: Recreate
+            rollingUpdate: null
+        - op: add
+          path: /spec/template/spec/nodeSelector
+          value:
+            finance.node/role: worker
+        - op: add
+          path: /spec/template/spec/tolerations
+          value:
+            - key: finance.node/dedicated
+              operator: Equal
+              value: worker
+              effect: NoSchedule

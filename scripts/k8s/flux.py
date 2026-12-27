@@ -10,6 +10,7 @@ import time
 import yaml
 
 from scripts.common.kubectl import add_cluster_args, Kubectl
+from scripts.k8s.placement import render_placement
 from scripts.ci.promote_homelab import release_resources, migration_files, TARGETS
 from scripts.validation.verify_deployment import git, verify, flux_revision, CheckFailed
 
@@ -119,6 +120,8 @@ def preflight(k):
     for path, obj in expected.items():
         if obj != json.loads(git('show', sha + ':' + path)):
             raise CheckFailed(f'Review template drift in {path} at {sha}')
+    apps = lookup(k, CRDS[1], "finance-homelab") or {}
+    objects = render_placement(objects, apps.get("spec", {}).get("patches"))
     for obj in [expected['migration/job.json'], *objects]:
         name = obj['metadata']['name']
         if obj['kind'] == 'Deployment':

@@ -61,3 +61,30 @@ make flux-suspend 依序暫停應用與 schema，保留服務、資料、來源�
 4. 核對遠端 HEAD 仍為新 commit 後執行 make flux-resume、make flux-reconcile 和
    make flux-status，等待兩個 revision 一致，再執行 make k8s-verify。確認資源足夠才跑 GPU smoke。
    要恢復原版可對原 expected 重新預覽回滾。後續由新的 main 發布接續，單服務發布只更新該服務。
+
+## 選配第二節點
+
+預設發布沿用單機排程。加入 CPU 節點後，先確認它有標籤 `finance.node/role=worker`
+和污點 `finance.node/dedicated=worker:NoSchedule`。從該節點驗證映像拉取、DNS、
+PostgreSQL、STT 和外部 API 連線。原節點保留 GPU 和本機 PVC。
+
+[scraper-worker.yaml](scraper-worker.yaml) 是 finance-homelab Kustomization 的選配
+merge patch。它會取代 patches 清單，已有其他補丁時請停止操作。
+先確認任務閒置、備份有效，再於維護窗口套用。Recreate 會短暫停止 Scraper，
+避免兩份背景排程器同時運作。該補丁保存在叢集的 Flux 物件，會套用到後續版本；
+重建叢集時需重新啟用。單獨回滾映像會保留排程設定。
+
+```sh
+kubectl -n flux-system get kustomization finance-homelab -o jsonpath='{.spec.patches}'
+kubectl -n flux-system patch kustomization finance-homelab --type=merge --patch-file k8s/gitops/scraper-worker.yaml
+make flux-preview
+make k8s-verify
+kubectl -n finance get pods -l app=scraper -o wide
+```
+
+若 Worker 離線，Scraper 不會自動切回。確認舊程序已停止，且 patches 只有此補丁，
+才執行下列指令恢復預設排程，保留 Worker 污點。等待 Flux 完成後重新驗收。
+
+```sh
+kubectl -n flux-system patch kustomization finance-homelab --type=merge -p '{"spec":{"patches":null}}'
+```
