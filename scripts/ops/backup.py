@@ -11,7 +11,7 @@ import sys
 import tarfile
 import uuid
 
-from k8s_common import Kubectl, add_cluster_args
+from scripts.common.kubectl import Kubectl, add_cluster_args
 
 APPS = ('finance-scraper-service', 'stt-ai-worker')
 PVC = 'stt-uploads'

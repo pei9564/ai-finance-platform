@@ -1,12 +1,9 @@
 import json
-from pathlib import Path
-import sys
 import unittest
 from unittest.mock import Mock
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-import helm_infra as h
+import scripts.k8s.helm as h
 
 
 class HelmTests(unittest.TestCase):

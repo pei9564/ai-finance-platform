@@ -1,7 +1,7 @@
 # K3s 單機部署
 
 使用 Linux K3s Server 內建 containerd。Ubuntu 是實測環境，版本見
-[基礎設施依賴表](../infra/requirements.yaml)。管理端需 Git、Make、Python 3.11+、
+[基礎設施依賴表](requirements.yaml)。管理端需 Git、Make、Python 3.11+、
 PyYAML、kubectl 與 Flux CLI。從 repo 根目錄操作。使用獨立 kubeconfig 時先設定
 `export KUBECONFIG=/absolute/path` 並選定 context。Make 另接受 KUBE_CONFIG、KUBE_CONTEXT。
 若在 ASUS 使用 `export KUBECTL='sudo k3s kubectl'`，下方獨立 kubectl 也要換成 sudo k3s kubectl。

@@ -9,8 +9,8 @@ import tempfile
 import time
 import uuid
 
-from k8s_common import Kubectl, add_cluster_args
-from verify_deployment import ROOT, flux_revision, forward, guarded, request, require, verify
+from scripts.common.kubectl import Kubectl, add_cluster_args
+from scripts.validation.verify_deployment import ROOT, flux_revision, forward, guarded, request, require, verify
 
 
 def gpu_pids(uid):
@@ -93,7 +93,7 @@ def smoke(k, base, pod, timeout):
                                    stdout=samples, stderr=subprocess.DEVNULL)
         try:
             browser = subprocess.run(["node", ROOT/"e2e/smoke-upload.cjs", base, topic,
-                                      ROOT/"scripts/fixtures/market.wav", str(timeout)],
+                                      ROOT/"scripts/validation/fixtures/market.wav", str(timeout)],
                                      capture_output=True, text=True, timeout=timeout+60)
             time.sleep(1.2)
         finally:

@@ -29,7 +29,7 @@ def validate_images(rendered: str):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--kubectl', default='kubectl')
-    parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[2])
     args = parser.parse_args()
     command = [args.kubectl] if Path(args.kubectl).is_file() else shlex.split(args.kubectl)
     for overlay in ('homelab', 'cpu'):

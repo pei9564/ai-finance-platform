@@ -9,12 +9,12 @@ import time
 
 import yaml
 
-from k8s_common import add_cluster_args, Kubectl
-from promote_homelab import release_resources, migration_files, TARGETS
-from verify_deployment import git, verify, flux_revision, CheckFailed
+from scripts.common.kubectl import add_cluster_args, Kubectl
+from scripts.ci.promote_homelab import release_resources, migration_files, TARGETS
+from scripts.validation.verify_deployment import git, verify, flux_revision, CheckFailed
 
-ROOT = Path(__file__).resolve().parents[1]
-REQ = yaml.safe_load((ROOT / 'infra/requirements.yaml').read_text())
+ROOT = Path(__file__).resolve().parents[2]
+REQ = yaml.safe_load((ROOT / 'k8s/requirements.yaml').read_text())
 FLUX = REQ['flux']
 NS = FLUX['namespace']
 CRDS = ('gitrepositories.source.toolkit.fluxcd.io', 'kustomizations.kustomize.toolkit.fluxcd.io')

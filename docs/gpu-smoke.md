@@ -14,7 +14,7 @@ The default namespace is finance. For root-owned K3s config use
   Requires Node 20+, Python 3.10+, git, stdbuf, nvidia-smi pmon and readable
   host /proc cgroups. It is intentionally separate from unattended deployment.
 
-The 16-second mono WAV in scripts/fixtures is original synthetic speech
+The 16-second mono WAV in scripts/validation/fixtures is original synthetic speech
 generated using eSpeak NG en-us at 138 wpm. The script uploads it in English
 with batch size 1 through headless Chromium. Expected speech follows.
 

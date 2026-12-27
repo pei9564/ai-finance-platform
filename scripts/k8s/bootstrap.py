@@ -5,9 +5,9 @@ from pathlib import Path
 import sys
 
 import yaml
-from k8s_common import Kubectl, add_cluster_args
+from scripts.common.kubectl import Kubectl, add_cluster_args
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 ALLOWED = {('Namespace', 'finance'), ('PersistentVolumeClaim', 'stt-uploads'),
            ('StatefulSet', 'postgres'), ('Deployment', 'redis'),
            *(('Service', n) for n in ('postgres', 'redis', 'finance-scraper-service', 'stt-ai-worker'))}

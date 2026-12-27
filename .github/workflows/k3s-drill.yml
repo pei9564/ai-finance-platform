@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - .github/workflows/k3s-drill.yml
-      - scripts/lifecycle.py
-      - scripts/helm_infra.py
+      - scripts/k8s/**
+      - scripts/common/**
+      - scripts/ci/promote_homelab.py
+      - scripts/validation/verify_deployment.py
       - k8s/helm/**
       - tests/drill_flux_history.py
-      - infra/requirements.yaml
+      - k8s/requirements.yaml
 permissions:
   contents: read
 jobs:

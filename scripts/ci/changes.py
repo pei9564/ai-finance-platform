@@ -10,9 +10,8 @@ SERVICES = {
 
 
 def plan(paths, full=False):
-    shared = full or any(p.startswith(("shared/", ".github/workflows/build-image.yml",
-                                       ".github/workflows/ci.yml", "scripts/ci_changes.py",
-                                       "scripts/promote_homelab.py"))
+    # Routing and promotion tools do not change image contents.
+    shared = full or any(p.startswith(("shared/", ".github/workflows/build-image.yml"))
                          for p in paths)
     images = [
         {"service": service, "image": image}

@@ -1,19 +1,17 @@
 import hashlib
 import json
 from pathlib import Path
-import sys
 import unittest
 from unittest.mock import Mock, patch
 import wave
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-import smoke_test_stt as smoke
-from verify_deployment import CheckFailed, flux_revision
+import scripts.validation.smoke_test_stt as smoke
+from scripts.validation.verify_deployment import CheckFailed, flux_revision
 
 
 class SmokeTests(unittest.TestCase):
     def test_audio(self):
-        with wave.open(str(smoke.ROOT / "scripts/fixtures/market.wav")) as audio:
+        with wave.open(str(smoke.ROOT / "scripts/validation/fixtures/market.wav")) as audio:
             self.assertEqual(audio.getnchannels(), 1)
             self.assertTrue(14 < audio.getnframes() / audio.getframerate() < 19)
 
@@ -56,7 +54,7 @@ class SmokeTests(unittest.TestCase):
             flux_revision(k)
 
     def test_capacity_and_foreign_gpu_work(self):
-        from test_capacity import check_memory
+        from scripts.validation.capacity_guard import check_memory
         with self.assertRaisesRegex(SystemExit, "Insufficient"):
             check_memory("MemAvailable: 2048000 kB", 4096)
         check_memory("MemAvailable: 8388608 kB", 4096)

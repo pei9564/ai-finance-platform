@@ -50,7 +50,7 @@ make helm-status
 
 ## 建置與發布
 
-首次建置請依序閱讀 [K3s 安裝](k8s/README.md)、[Flux 啟用與回復](k8s/gitops/README.md) 和 [Helm 套件](k8s/helm/README.md)。工具版本見 [infra/requirements.yaml](infra/requirements.yaml)。
+首次建置請依序閱讀 [K3s 安裝](k8s/README.md)、[Flux 啟用與回復](k8s/gitops/README.md) 和 [Helm 套件](k8s/helm/README.md)。工具版本見 [k8s/requirements.yaml](k8s/requirements.yaml)。
 
 | 管理範圍 | 更新方式 |
 |---|---|
@@ -72,6 +72,6 @@ make helm-status
 | [services/stt-worker](services/stt-worker/) | Whisper medium INT8 推論、任務佇列、逐字稿與 AI 筆記 |
 | [database](database/README.md) | 共用 Alembic 版本、結構比對與升級測試 |
 | [k8s](k8s/) | Kustomize、Flux 和 HelmRelease |
-| [scripts](scripts/) | Makefile 呼叫的部署、驗收與備份工具 |
+| [scripts](scripts/README.md) | Makefile 呼叫的部署、驗收與備份工具 |
 | [tests](tests/) · [e2e](e2e/) | 維運工具測試、叢集演練資料與跨服務瀏覽器測試 |
 | [docs](docs/) | [服務維運與資料管理](docs/service-operations.md)、[架構決策](docs/adr/001-migrate-to-monorepo.md)、[CI/CD 威脅模型](docs/threat-models/ci-cd-supply-chain.md) |

@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.promote_homelab import deployments
+from scripts.ci.promote_homelab import deployments
 
 
 class DeploymentTests(unittest.TestCase):
@@ -15,7 +15,7 @@ class DeploymentTests(unittest.TestCase):
                 self.assertEqual(spec["template"]["metadata"]["labels"], {"app": app})
 
     def test_release_preserves_runtime(self):
-        from scripts.promote_homelab import release_resources
+        from scripts.ci.promote_homelab import release_resources
         state = {name: {"digest": "sha256:" + "a" * 64}
                  for name in ("scraper", "stt-worker")}
         items = release_resources(state)
@@ -46,7 +46,7 @@ class DeploymentTests(unittest.TestCase):
     def test_migration_is_separate_and_required(self):
         from pathlib import Path
         import yaml
-        from scripts.promote_homelab import migration_files, release_resources
+        from scripts.ci.promote_homelab import migration_files, release_resources
 
         state = {name: {"digest": "sha256:" + "a" * 64, "source": "b" * 40}
                  for name in ("database", "scraper", "stt-worker")}
@@ -77,7 +77,7 @@ class PromotionRemoteTests(unittest.TestCase):
         import os
         import tempfile
         from pathlib import Path
-        from scripts.promote_homelab import git
+        from scripts.ci.promote_homelab import git
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.addCleanup(os.chdir, os.getcwd())
@@ -110,7 +110,7 @@ class PromotionRemoteTests(unittest.TestCase):
         return json.loads(self.git("show", self.tip() + ":release.json"))
 
     def publish(self, digit, *services):
-        from scripts.promote_homelab import promote
+        from scripts.ci.promote_homelab import promote
         expected = []
         for service in (*services, "database"):
             folder = self.files / ("digest-" + service)
@@ -120,7 +120,7 @@ class PromotionRemoteTests(unittest.TestCase):
         promote(self.files, expected)
 
     def test_atomic_retry_stale_and_invalid(self):
-        from scripts.promote_homelab import promote
+        from scripts.ci.promote_homelab import promote
         self.advance()
         self.publish("b", "scraper")
         self.assertEqual(self.state()["stt-worker"]["source"], self.first)
@@ -168,7 +168,7 @@ class PromotionRemoteTests(unittest.TestCase):
 
     def test_rollback_preview_apply_and_recovery(self):
         from unittest.mock import patch
-        from scripts import rollback_homelab as rb
+        from scripts.ci import rollback_homelab as rb
         self.advance()
         self.publish("b", "scraper", "stt-worker")
         head = self.tip()

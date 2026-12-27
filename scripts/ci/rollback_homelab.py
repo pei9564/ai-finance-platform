@@ -7,10 +7,7 @@ import re
 import subprocess
 import tempfile
 
-if __package__:
-    from .promote_homelab import BRANCH, TARGETS, git
-else:
-    from promote_homelab import BRANCH, TARGETS, git
+from .promote_homelab import BRANCH, TARGETS, git
 
 BASELINE = '0c333e020e509681d103da88effe8253fa0734b0'
 REF = 'refs/heads/' + BRANCH
