@@ -13,3 +13,5 @@ gpu:
   toolkit: 1.19.0
   device_plugin: v0.17.0
   unverified_install_candidate: v0.20.1
+# Independent opt-in. The existing cluster remains valid without Helm.
+helm_controller: v1.7.3

@@ -64,3 +64,5 @@ pg-data-postgres-0 與 stt-uploads 使用 local-path，綁定原節點。
 資料庫 dump 與 uploads。分別還原至隔離副本，核對 schema、同鍵異值、外鍵與序列。
 已有資料時僅合併缺漏列，先驗證重跑零新增並備份正式庫。舊 dump 無法當成完整 K3s bundle。
 詳見[備份與復原](../docs/backup-and-restore.md)及[選配工具](optional/README.md)。
+
+第三方套件採用 [Flux HelmRelease](helm/README.md)，依需求個別啟用。

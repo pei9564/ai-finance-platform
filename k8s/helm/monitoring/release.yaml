@@ -1,0 +1,68 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: infra-monitoring
+  namespace: flux-system
+spec:
+  interval: 12h
+  url: https://prometheus-community.github.io/helm-charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: infra-monitoring
+  namespace: flux-system
+spec:
+  releaseName: infra-monitoring
+  targetNamespace: monitoring
+  interval: 30m
+  timeout: 10m
+  chart:
+    spec:
+      chart: kube-prometheus-stack
+      version: "96.11.0"
+      sourceRef:
+        kind: HelmRepository
+        name: infra-monitoring
+  install:
+    createNamespace: true
+    remediation:
+      retries: 1
+  upgrade:
+    remediation:
+      retries: 1
+      strategy: rollback
+  values:
+    alertmanager: {enabled: false}
+    kubeControllerManager: {enabled: false}
+    kubeScheduler: {enabled: false}
+    kubeProxy: {enabled: false}
+    kubeEtcd: {enabled: false}
+    defaultRules: {create: false}
+    grafana:
+      enabled: true
+      service: {type: ClusterIP}
+      ingress: {enabled: false}
+      resources:
+        requests: {memory: 128Mi, cpu: 50m}
+        limits: {memory: 384Mi}
+    prometheusOperator:
+      resources:
+        requests: {cpu: 50m, memory: 64Mi}
+        limits: {memory: 256Mi}
+    prometheus:
+      service: {type: ClusterIP}
+      prometheusSpec:
+        replicas: 1
+        retention: 24h
+        retentionSize: 1GB
+        scrapeInterval: 60s
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {memory: 768Mi}
+        additionalScrapeConfigs:
+          - job_name: finance
+            static_configs:
+              - targets:
+                  - finance-scraper-service.finance.svc:8080
+                  - stt-ai-worker.finance.svc:8000
