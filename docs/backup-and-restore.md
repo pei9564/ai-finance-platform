@@ -27,7 +27,9 @@
 ```bash
 make k8s-target
 make k8s-doctor
+make flux-suspend
 make k8s-backup
+make flux-resume
 ```
 
 預設寫入 `backups/<UTC timestamp>/`。也可自行指定全新目錄：
@@ -62,18 +64,14 @@ rsync -a --chmod=D700,F600 backups/<timestamp>/ <backup-user>@<backup-host>:/pri
 ## 3. 在空白目的叢集還原
 
 先建立可用的叢集、Secrets、相容版本的 app images 與 PostgreSQL／PVC。
-部署前，在目的 overlay 的 kustomization.yaml 暫時加入以下設定：
-
-```yaml
-replicas:
-  - name: finance-scraper-service
-    count: 0
-  - name: stt-ai-worker
-    count: 0
-```
+依 K3s 文件初始化，先不啟用 Flux。核對可信 bundle 的 configuration.json
+與目標架構、Secret 及映像版本，只建立副本數為 0 的兩個 Deployment 和引用的 ConfigMap。
+下列指令用於空白目的叢集。對已接管的目的叢集先暫停 Flux，跳過建立步驟。
 
 ```bash
-make k8s-deploy
+make k8s-bootstrap
+jq '.items |= map(select(.kind=="Deployment" or .kind=="ConfigMap")) |
+    (.items[] | select(.kind=="Deployment").spec.replicas) = 0' /path/to/completed-bundle/configuration.json | kubectl create -f -
 kubectl -n finance rollout status statefulset/postgres --timeout=180s
 make k8s-restore BACKUP_SOURCE=/path/to/completed-bundle
 ```
@@ -88,16 +86,17 @@ DB 還原採單一 transaction，遇到 SQL 錯誤退出；uploads 以 tar 還�
 需修復／重試後再啟動，避免使用部分還原的資料。
 若失敗時已有部分資料寫入，重試需明確使用 `RESTORE_REPLACE=1`；先保存目的端原有備份。
 成功時恢復備份 metadata 裡的副本數；如果備份當時 app 原本就是 0，還原後也保持 0。
-再移除目的 overlay 的暫時 replicas 設定，diff／deploy，確認啟動數量：
+確認應用相容後執行首次啟用。既有 Flux 改用 make flux-resume。
 
 ```bash
-make k8s-diff
-make k8s-deploy
+make flux-preview
+make flux-enable
+make k8s-verify
 make k8s-status
 make k8s-logs K8S_APP=stt-ai-worker
 ```
 
-新 homelab uploads PVC 會先由維護 Pod 在 GPU 節點掛載。
+新 homelab uploads PVC 首次還原前請確認 GPU 節點已標記 finance.node/role=gpu。PVC 會先由維護 Pod 在 GPU 節點掛載。
 既有 local-path PVC 保留原節點位置，不會因還原或改 labels 自動搬到另一台。
 若要換節點，先規劃新的 PVC／PV 與 placement，再還原到新的 volume。
 使用 CPU 測試叢集時，所有相關 make 指令都帶 `K8S_OVERLAY=cpu`。

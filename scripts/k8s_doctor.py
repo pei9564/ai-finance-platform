@@ -23,7 +23,7 @@ def main():
             print(f'OK   {label}: {detail}')
         except (RuntimeError, ValueError, KeyError, OSError) as exc:
             failures.append(label)
-            print(f'FAIL {label}: {exc}')
+            print(f'FAIL {label}', str(exc) if isinstance(exc, ValueError) else 'check context and RBAC')
 
     check('Target', lambda: kube.target() or args.overlay)
     nodes = []
@@ -34,12 +34,9 @@ def main():
         if not available:
             raise ValueError('No Ready, schedulable node; check K3s and Tailscale.')
         if args.overlay == 'homelab':
-            for role in ('data', 'gpu'):
-                matches = [n for n in available if n['metadata'].get('labels', {}).get('finance.node/role') == role]
-                if not matches:
-                    raise ValueError(f'No Ready node with finance.node/role={role}.')
-                if role == 'gpu' and not any(int(n.get('status', {}).get('allocatable', {}).get('nvidia.com/gpu', 0)) >= 1 for n in matches):
-                    raise ValueError('GPU node has no allocatable NVIDIA GPU; install runtime/device plugin.')
+            if not any(int(n.get('status', {}).get('allocatable', {}).get('nvidia.com/gpu', 0)) >= 1
+                       for n in available):
+                raise ValueError('No allocatable NVIDIA GPU. Check runtime and device plugin.')
         return ', '.join(n['metadata']['name'] for n in available)
 
     check('Nodes / GPU', check_nodes)

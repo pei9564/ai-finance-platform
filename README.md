@@ -15,7 +15,7 @@
 
 ```mermaid
 flowchart TB
-    subgraph host["K3s Cluster (data + GPU nodes)"]
+    subgraph host["K3s Cluster (ASUS GPU host)"]
         subgraph k8s["finance namespace"]
             scraper["finance-scraper-service<br/>(Deployment, svc:8080)"]
             stt["stt-ai-worker<br/>(Deployment, GPU, svc:8000)"]
@@ -51,184 +51,26 @@ kubectl -n finance port-forward service/stt-ai-worker 8001:8000
 
 Scraper 使用 <http://127.0.0.1:8080>，STT 使用 <http://127.0.0.1:8001>。
 無 GPU 的測試叢集可用 `make k8s-render K8S_OVERLAY=cpu` 預覽。
-以下雙節點手動部署流程適用於未交由 Flux 管理的叢集。
 
-## K3s／Kustomize：實際執行流程
+## 首次建置與日常發布
 
-以下部署的是兩台電腦組成的同一個叢集：A 跑 PostgreSQL／scraper，B 跑 GPU STT。
-**應用部署只在一台管理電腦執行一次，不需要兩台各跑一次 Makefile。**
-管理電腦可以是 A，也可以是加入相同 Tailscale tailnet 的筆電。
+依 [K3s 安裝步驟](k8s/README.md) 建立 Secrets、PVC、資料庫與 Services，
+再依 [Flux 操作手冊](k8s/gitops/README.md) 啟用 GitOps。正式主機使用 K3s 內建 containerd。
 
-### 1. 先確認 K3s 是否已建立
+main → CI → GHCR → deploy/homelab → Flux → K3s。
+Flux 先執行 Alembic Job，再管理 Scraper、STT 完整 Deployment 及對應 ConfigMap。
+其他基礎資源與[選配監控](k8s/optional/README.md)獨立管理。
+日常發布請走 PR。部署分支 release.json 記錄生效的映像 digest 與來源 commit。
 
-- **還沒安裝 K3s，或 B 還沒加入**：先完成 [K3s＋Tailscale 兩節點安裝](docs/k3s-tailscale-setup.md)，再回到下面步驟。
-- **已經有 K3s**：使用現有 kubeconfig，確認兩台節點 Ready，且 B 已安裝 NVIDIA runtime／device plugin。
-- **原本已有資料**：先依 [遷移說明](docs/k3s-setup-draft.md) 備份與還原；不要把以下首次部署流程當作資料搬移工具。
-
-以下指令在管理電腦執行，工作目錄是 `ai-finance-platform`：
-
-```bash
-cd ai-finance-platform
+```sh
+make flux-status
+make flux-reconcile
+make k8s-verify
+make k8s-smoke-stt
 ```
 
-若管理電腦就是 A，可先複製 K3s 的管理設定，不必放寬原檔權限：
-
-```bash
-mkdir -p "$HOME/.kube"
-sudo install -m 600 -o "$(id -u)" -g "$(id -g)" \
-  /etc/rancher/k3s/k3s.yaml "$HOME/.kube/finance-k3s.yaml"
-```
-
-這個複製指令會覆寫目的檔，僅用於第一次建立該 kubeconfig。
-遠端管理電腦請依安裝文件安全取得 kubeconfig，並將 API 位址改為 A 的 Tailscale IP。
-已有個人 kubeconfig 可跳過複製。準備好後再設定路徑與檢查叢集：
-
-```bash
-# 改成自己的 kubeconfig 路徑；後續 kubectl 和 make 都使用這份設定
-export KUBECONFIG="$HOME/.kube/finance-k3s.yaml"
-kubectl config current-context
-kubectl get nodes -o wide
-kubectl get storageclass local-path
-kubectl get runtimeclass nvidia
-```
-
-看到 `permission denied /etc/rancher/k3s/k3s.yaml` 時，使用上述個人副本及 `KUBECONFIG`。
-
-### 2. 指定 A／B 的工作角色
-
-先用 `kubectl get nodes` 查實際節點名稱。若依安裝文件建立，名稱就是 finance-data／finance-gpu：
-
-```bash
-kubectl label node finance-data finance.node/role=data --overwrite
-kubectl label node finance-gpu finance.node/role=gpu --overwrite
-kubectl get nodes -L finance.node/role
-kubectl get node finance-gpu -o jsonpath='{.status.allocatable.nvidia\.com/gpu}{"\n"}'
-```
-
-如果名稱不同，替換上述兩個名稱。最後一個指令應顯示至少 `1`；
-空白代表 GPU 尚未被 device plugin 提供。B 的驅動／Toolkit 與 NVIDIA runtime 就緒後，
-先執行 `make k8s-gpu-render`／`make k8s-gpu-install` 安裝固定 v0.20.1，再查 GPU 數量。
-完整安裝條件與來源見 [GPU addon 文件](k8s/addons/nvidia-device-plugin/README.md)。
-
-### 3. 建立應用 Secrets
-
-首次部署或啟用 Flux 前執行 `make k8s-init`。它只建立缺少的 `finance` Namespace 和
-`stt-uploads` PVC（10 GiB），保留既有磁碟與資料。使用 `WaitForFirstConsumer` 時，
-PVC 可暫時顯示 `Pending`，等 STT Pod 排程後才綁定並掛載至 `/data/uploads`。
-
-K3s 使用 Kubernetes Secrets，**不會讀取 本機的 `.env`**。
-
-```bash
-make k8s-init
-test -f k8s/secrets.yaml || cp k8s/secrets.yaml.example k8s/secrets.yaml
-nano k8s/secrets.yaml
-```
-
-填入 `POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB`、`GITHUB_TOKEN`、`VLLM_API_KEY`，
-移除範本 credentials，存檔後套用：
-
-```bash
-kubectl apply -f k8s/secrets.yaml
-```
-
-預設 LLM 是 Gemini 相容 API；使用本地 vLLM 時，依 [環境調整說明](k8s/README.md#環境調整)
-修改 endpoint／model。真實 `secrets.yaml` 已被 Git 忽略。
-
-### 4. 讓叢集能拉 GHCR images
-
-本機的 `docker login` 不會自動讓 K3s 登入。
-使用具有讀取對應 packages 權限的 PAT，在管理電腦建立專用 pull Secret：
-
-```bash
-registry_config=$(mktemp -d)
-docker --config "$registry_config" login ghcr.io --username pei9564
-# 登入成功後再繼續；提示 Password 時輸入 PAT
-kubectl -n finance create secret generic ghcr-cred \
-  --type=kubernetes.io/dockerconfigjson \
-  --from-file=.dockerconfigjson="$registry_config/config.json" \
-  --dry-run=client -o yaml | kubectl apply -f -
-rm -rf "$registry_config"
-```
-
-這一步需要管理電腦有 Docker CLI。若 Docker config 使用 credential helper，
-請依 [pull Secret 說明](k8s/README.md#前置設定) 處理完整的 registry credential。
-
-### 5. 選定版本、預覽並部署
-
-從 [GitHub Packages](https://github.com/pei9564?tab=packages) 查兩個 app 已發布的版本，
-兩個 overlay 都已固定映像版本，請以 [homelab](k8s/overlays/homelab/kustomization.yaml) 和 [cpu](k8s/overlays/cpu/kustomization.yaml) 設定為準。
-更新版本時修改對應的 `images[].digest`。
-
-```bash
-nano k8s/overlays/homelab/kustomization.yaml
-make k8s-check
-make k8s-render
-make k8s-doctor                   # read-only preflight
-make k8s-diff
-```
-
-兩個服務的 digest 可以不同。請先確認 GHCR 已發布目標版本，再更新對應的 overlay。
-`kubectl diff` 有差異時回傳 1，Make 可能顯示 `Error 1`，請確認輸出內容；
-若是連線、權限或資源驗證錯誤，先修正再部署。
-
-確認目標叢集及差異後：
-
-```bash
-make k8s-deploy
-kubectl -n finance rollout status statefulset/postgres --timeout=180s
-kubectl -n finance rollout status deployment/finance-scraper-service --timeout=180s
-kubectl -n finance rollout status deployment/stt-ai-worker --timeout=2100s
-make k8s-status
-```
-
-首次 Whisper 下載／載入可能需要較久。另開終端機可執行
-`make k8s-logs K8S_APP=stt-ai-worker` 查看進度。
-
-### 6. 開啟網頁
-
-```bash
-make k8s-forward
-```
-
-保持該終端機執行，在**管理電腦**瀏覽器開啟 <http://localhost:8080>。
-STT 網頁需要另外開一個終端機執行：
-
-```bash
-export KUBECONFIG="$HOME/.kube/finance-k3s.yaml"
-kubectl -n finance port-forward service/stt-ai-worker 8001:8000
-```
-
-再開啟 <http://localhost:8001>。按 Ctrl+C 只會停止 port-forward，不會關閉叢集服務。
-目前入口使用 port-forward；固定的 tailnet 網址可之後再加 Tailscale Operator。
-
-### 7. 日常操作與排查
-
-Makefile 會優先使用 `KUBE_CONFIG=/path`、已 export 的 `KUBECONFIG`，
-否則使用存在的 `$HOME/.kube/finance-k3s.yaml`，最後才用 kubectl 預設。
-個人副本建立後，可用 `make k8s-status` 檢查服務；原生 kubectl 指令仍需設定 `KUBECONFIG`。
-部署前會顯示目標，也可用 `make k8s-target` 先查看。
-指定 context 可帶 `KUBE_CONTEXT=<context>`。
-
-| 指令／狀況 | 用途／檢查方式 |
-|---|---|
-| `make k8s-status` | 查看 Pod、Service、PVC 與節點位置 |
-| `make k8s-logs` | scraper logs |
-| `make k8s-logs K8S_APP=stt-ai-worker` | STT logs |
-| 更新版本 | 修改 overlay 的 image tag，再 diff／deploy |
-| `Pending` | `kubectl -n finance describe pod <pod-name>`；檢查 labels、GPU、PVC node affinity／容量 |
-| `ImagePullBackOff` | 檢查 image tag 是否已發布、ghcr-cred 權限與 Secret namespace |
-| `CrashLoopBackOff` | `kubectl -n finance logs <pod-name> --previous`，查看前一次啟動錯誤 |
-| DB／STT 連線逾時 | 依 [跨節點驗證指令](docs/k3s-tailscale-setup.md#4-管理電腦的-kubeconfig) 檢查 Tailscale／Flannel |
-
-CPU 測試在獨立測試叢集使用 `K8S_OVERLAY=cpu`，不需 GPU／節點角色 labels；
-namespace、Secrets 與 images 設定步驟相同，image tags 請修改 cpu overlay。
-不要直接切換已有 GPU uploads PVC 的正式叢集。
-
-完整設定與儲存限制見 [Kustomize 部署文件](k8s/README.md)。
-A 是控制平面／DB 單點，local-path PVC 綁定原節點，Tailscale 不複製磁碟資料。
-目前完成的是設定與離線驗證，兩台機器仍需實際安裝、部署及驗證。
-
----
+等待兩個 Kustomization Ready 後再驗收。最後一步會實際提交短音檔並清理測試資料。
+維護期間先執行 `make flux-suspend`，結束後執行 `make flux-resume` 並重新驗證。
 
 ## 架構筆記
 
@@ -270,7 +112,10 @@ SHA tag 依 CI 的版本慣例追蹤 commit；要完全綁定 image 內容，可
 ## 備份與還原操作
 
 ```bash
+make flux-suspend
 make k8s-backup
+make flux-resume
+# 僅在需要還原的目的叢集執行下一行，既有 Flux 要先暫停
 make k8s-restore BACKUP_SOURCE=/path/to/completed-bundle
 ```
 
