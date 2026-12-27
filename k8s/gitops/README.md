@@ -6,6 +6,11 @@ main → CI → GHCR → deploy/homelab → Flux → K3s。發布時 CI 將 dige
 ConfigMap。手動修改環境變數、映像或掛載可能在下次同步時被取代。
 PostgreSQL、Redis、Services、PVC、Secrets、監控和 Flux 本身各自管理。
 
+| Flux 來源 | 分支 | 同步範圍 |
+|---|---|---|
+| `finance-homelab` | `deploy/homelab` | `finance-schema` 成功後才更新 `finance-homelab` 應用 |
+| `finance-infra` | `main` | 已啟用的 [Helm 套件](../helm/README.md)，獨立於應用發布 |
+
 ## 首次安裝
 
 依[初始化流程](../README.md)準備基礎資源。在叢集管理端執行 make doctor PHASE=pre。
@@ -37,14 +42,15 @@ selector、容器、STT Recreate、映像差異及 server dry run。遇到漂移
 
 ```sh
 make flux-status
-make flux-reconcile
 make k8s-verify
-make k8s-smoke-stt
 ```
 
-先等待同步完成。最後一步會用 Chromium 提交真實音檔並清理，需要 Node、e2e 目錄的
+以上指令只讀取狀態。需要主動觸發同步時，執行 `make flux-reconcile`，等待新版本 Ready 後再驗收。
+
+[GPU 測試](../../docs/gpu-smoke.md) `make k8s-smoke-stt` 會用 Chromium 提交真實音檔並清理，需要 Node、e2e 目錄的
 npm ci 和 npx playwright install chromium。先確認 GPU 空閒且無其他工作。
-make flux-suspend 依序暫停應用與 schema，保留服務、資料、來源同步和 Git 發布。
+
+`make flux-suspend` 依序暫停應用與 schema，保留服務、資料、來源同步和 Git 發布。
 作業完成後先檢查最新 release，再 make flux-resume，接著重新驗收。
 若 migration 失敗，保留依賴，查 finance-schema conditions 及 Job，修正原因並以新 commit
 發布新的 Job。不要刪除 PVC。回退應用映像不會反向執行 Alembic。
@@ -76,7 +82,17 @@ merge patch。它會取代 patches 清單，已有其他補丁時請停止操作
 
 ```sh
 kubectl -n flux-system get kustomization finance-homelab -o jsonpath='{.spec.patches}'
+```
+
+確認清單為空才套用。此操作會觸發重新排程，部署分支 SHA 可維持不變。
+
+```sh
 kubectl -n flux-system patch kustomization finance-homelab --type=merge --patch-file k8s/gitops/scraper-worker.yaml
+```
+
+等待 `finance-homelab` 的 `status.observedGeneration` 追上 `metadata.generation` 且 Ready，再確認 Scraper 所在節點。
+
+```sh
 make flux-preview
 make k8s-verify
 kubectl -n finance get pods -l app=scraper -o wide

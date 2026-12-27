@@ -1,10 +1,14 @@
-# PostgreSQL 15 migrations
+# PostgreSQL 15 與 Alembic
 
 Scraper 與 STT 共用一條 Alembic 歷史。Flux 先執行 finance-schema Job，服務啟動時要求 0002。新增 revision 時須同步更新兩個服務的相容版本檢查，並一起發布。legacy_10.sql 僅供測試舊版升級。
 
-## 唯讀預檢
+[Flux 部署順序](../k8s/gitops/README.md) · [備份與還原](../docs/backup-and-restore.md)
 
-在 ASUS 的 repo 根目錄執行 `python3 database/check_k3s.py`。透過 sudo k3s kubectl 連到 finance/postgres-0，讀取 catalog。PASS 表示未納管的 public 結構符合 0001。差異需人工核對，不可直接 stamp。
+## 舊庫首次納管前的唯讀預檢
+
+已升級至 `0002` 的資料庫請直接查看 `make flux-status` 和 migration Job。以下工具只檢查尚未記錄 Alembic 版本的舊庫。
+
+在 K3s 主機的專案 根目錄執行 `python3 database/check_k3s.py`。透過 sudo k3s kubectl 連到 finance/postgres-0，讀取 catalog。PASS 表示未納管的 public 結構符合 0001。差異需人工核對，不可直接 stamp。
 
 ## 隔離測試
 

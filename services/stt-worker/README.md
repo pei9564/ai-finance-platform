@@ -1,8 +1,6 @@
-# STT AI Worker
+# Voice Notes · STT Worker
 
 語音轉文字 (Speech-to-Text) 推論服務。支援上傳本地音檔、貼上 YouTube 連結或訂閱 Podcast RSS，自動下載並交由 `faster-whisper` 模型轉換成逐字稿。
-
-本服務內建佇列機制：所有轉錄請求將排進單一佇列，由單個後台 Worker 依序處理，藉此確保 GPU VRAM 的獨佔與存取安全。本專案為 `ai-finance-platform` 生態系的一環。
 
 ## 執行
 
@@ -12,50 +10,51 @@
 設定由 stt-config、Deployment 和 app-secrets 提供。
 逐字稿與 job 狀態都存進 Postgres (`transcripts` / `jobs` 兩張表)；啟動前由平台 Alembic Job 管理資料表。
 
-## 架構
+## 轉錄工作台
 
-採分層架構，相依方向一律由外往內 (api → services → domain)，
-infrastructure 實作 domain 定義的 port。
+開啟 STT 服務首頁 <http://localhost:8001>。
 
-```
-app/
-  asgi.py            正式啟動進入點 (uvicorn app.asgi:app)
-  main.py            create_app() 工廠 / 組裝根
-  container.py       相依容器
-  config.py          環境變數 → Settings
-  domain/            純實體與介面，不依賴框架
-    job.py             Job / JobStatus / JobType / JobResult
-    transcript.py      TranscriptResult / TranscriptSegment
-    audio_source.py    AudioSource 抽象介面
-    ports.py           Transcriber / JobRepository / TranscriptRepository
-  services/          使用情境，只依賴 domain port
-    job_service.py     job 生命週期 + 佇列
-    transcription.py   取得音檔 → 轉文字 → 寫進 transcripts 表
-    worker.py          背景 worker thread
-  infrastructure/    與外部世界互動的實作
-    transcriber.py            faster-whisper 引擎 (延遲 import)
-    repository.py             InMemoryJobRepository (測試用)
-    pg_job_repository.py      PostgresJobRepository (正式)
-    transcript_repository.py  InMemory / Postgres 兩版 transcript repo
-    audio_sources.py          yt-dlp / 直連下載 / RSS 解析
-    gpu.py · srt.py · naming.py
-  api/               FastAPI 路由 / 回應結構 / Web UI
-    routes.py · schemas.py · deps.py · web.py
-    templates/index.html
-```
+- **貼上連結**：輸入 YouTube、Podcast 單集或直接音訊網址，選擇語言後開始轉錄。
+- **上傳檔案**：點選或拖入一個音訊／影片檔，畫面會顯示檔名、大小及服務設定的限制。上傳完成前請保持頁面開啟。
+- **Podcast RSS**：輸入 RSS 網址與集數，由新到舊建立各集任務；集數上限依服務設定顯示。
+- **任務**：搜尋近期任務，依處理中、已完成或未完成篩選；開啟任務可查看進度與逐字稿，失敗時可重試。刪除與取消全部排隊任務會先確認。
+- **逐字稿**：直接閱讀、複製全文，或下載 TXT、SRT 字幕、Markdown、JSON。透過未啟用 HTTPS 的遠端地址使用時，若瀏覽器限制剪貼簿，會自動選取全文並提示手動複製。
 
-**要新增一種音檔來源** (例如雲端硬碟連結)：在 `infrastructure/audio_sources.py`
-加一個 `AudioSource` 子類別，再於對應路由建立它即可，其餘流程不用動。
+任務建立後可離開頁面，稍後從「任務」重新開啟；清單依 `JOBS_WINDOW_HOURS` 設定顯示近期任務。進階設定包含處理批次大小，模型與 GPU 狀態收在頁面底部。手機版上下排列，來源分頁支援方向鍵、Home、End 操作。
 
-## 測試
+### 長音檔閱讀與進度
 
-單元測試以假的 `Transcriber` 取代模型，不需要 GPU：
+- 有 SRT 時間軸的結果預設以段落呈現；可搜尋段落、複製單段，或切換純文字並逐一跳至符合的文字。沒有可用時間軸的舊結果會直接顯示純文字。
+- 上傳顯示傳送百分比與大小；檔案送完後顯示「等待服務建立任務」，此時不再提供取消上傳。中途取消會中止瀏覽器的傳送，但若資料已送達，仍應到「任務」確認是否已建立；已排隊任務可另行取消。
+- 重新整理後會恢復最近查看的任務、來源分頁、任務搜尋／篩選與閱讀模式。只把這些設定存於同一瀏覽器、同一網站的 localStorage，不儲存音檔或逐字稿內容；檔案上傳本身無法跨重新整理續傳。
+- 正在查看的任務完成時，分頁標題會顯示完成狀態。可從「服務狀態與模型資訊」主動開啟桌面通知；需瀏覽器支援及 localhost／HTTPS，並保持頁面開啟。重新開啟已完成的任務不會重複通知。
 
-```bash
-uv venv .venv
-uv pip install --python .venv/bin/python -r requirements-dev.txt
-.venv/bin/python -m pytest
-```
+### AI 整理與跨服務入口
+
+逐字稿下方提供「重點摘要、會議紀錄、待辦事項」。按下產生後會在背景處理；同一份已完成的結果直接重用，失敗可重試。結果與原始逐字稿分開保存，可獨立下載 Markdown／JSON（包含模型、時間、輸入字數與提示版本）。長逐字稿每 4,000 字元分段，再分層合併；最多接受 20 萬字元，同時只執行一份整理。服務重啟會將未完成整理標示為可重試，不影響已完成結果或原始逐字稿。
+
+使用與 Finance Brief 相同的 LLM 設定：`VLLM_BASE_URL`、`VLLM_MODEL`、`VLLM_API_KEY`，請求逾時由 `LLM_TIMEOUT_SECONDS` 控制（預設 120 秒）。只有主動產生整理才會送出逐字稿；AI 結果請對照原文。
+
+頂部「開啟 Finance Brief」預設使用目前瀏覽器主機名稱與 `SCRAPER_PUBLIC_PORT`（8080）。不同網域或反向代理路徑請設定 `SCRAPER_PUBLIC_URL` 為瀏覽器可開啟的完整 URL。`/?job=<任務 ID>` 可直達指定逐字稿，優先於瀏覽器記住的任務。
+
+### 原文引用、修正版與歷史資料庫
+
+- 新產生的 AI 整理會要求附上 `[S1]` 等原文編號，介面只把能對應到實際來源的編號變成按鈕。點時間戳會定位到逐字稿段落；沒有 SRT 的舊逐字稿則定位純文字。引用只協助核對，不代表模型的解讀已被自動驗證；沒有引用的結果會清楚提示。
+- 「編輯我的版本」另存你的文字，不覆蓋 AI 原版。可切換目前修正版、目前 AI 原版、最初 AI 原版及最近 10 個舊版，下載目前選取版本的 Markdown／JSON。
+- 「整理偏好」最多 1,000 字，例如「只整理投資相關內容」；按「重新產生」才會套用。生成中／失敗時保留上一版與修正版，成功後才切換新版。編輯時若另一頁已重新產生，會拒絕覆蓋並提示重新載入。
+- 「任務」切換「全部歷史」可搜尋所有保存的標題、逐字稿與標籤（每頁 50 筆），不受 `JOBS_WINDOW_HOURS` 限制。任務可收藏、重新命名與編輯最多 20 個標籤；收藏／標籤篩選會查全部歷史。
+
+歷史與筆記 API：`GET /library?q=...&tag=...&favorite=true&status=done&page=1`、`PATCH /job/{id}/library`、`PATCH /job/{id}/notes/{mode}`。產生整理接受 `{"regenerate":true,"instruction":"..."}`；整理匯出可指定 `version=current|ai|original|version:0`。原始逐字稿與 SRT 匯出不會因上述操作而改變。
+
+## 請求與任務流程
+
+`POST /transcribe_file` 接收上傳，取得任務 ID 後以 `GET /job/{job_id}` 查詢進度。單一 Worker 依序執行 GPU 推論，避免多個模型同時占用顯示記憶體。
+
+| 工作 | 程式入口 |
+|---|---|
+| 背景任務與轉錄 | [worker.py](app/services/worker.py) |
+| AI 筆記 | [notes.py](app/services/notes.py) |
+| 工作台畫面 | [index](app/api/templates/index/) |
 
 ## 任務持久化、恢復與重試
 
@@ -66,14 +65,6 @@ PG `jobs.source` 保存音訊來源描述。啟動時把未完成的 queued / ru
 佇列使用程序內 `queue.Queue`；Redis 尚未使用。只支援一個 replica 和一個 uvicorn process，不能同時啟動多個 worker 共用這些 jobs。
 
 `/healthz` 檢查 worker 是否存活；`/readyz` 額外檢查 PostgreSQL。K3s startup probe 給模型載入時間，避免啟動時被 liveness probe 重啟。
-
-PostgreSQL 整合測試必須使用隔離 DB（測試會清空 jobs / transcripts）：
-
-```bash
-TEST_PG_DSN=postgresql://test:test@localhost:5432/test .venv/bin/python -m pytest -q
-```
-
-整合測試使用假轉錄模型，驗證真正 PG 的來源還原、服務重啟與失敗重試，無需 GPU。
 
 ## 任務資源限制
 
@@ -116,50 +107,33 @@ STT `/diagnostics`、scraper `/api/diagnostics` 提供狀態與磁碟資訊。
 K3s Service 已加 scrape annotations；要保存歷史圖表仍需自行接 Prometheus 等收集器。
 進程完全停止時無法自行通知，需外部監控／K3s 告警補足。
 
-### 去重與保留
+## 去重與保留
 
 相同來源、模型設定、語言、批次大小與 topic 的 queued/running/done 工作會直接回傳原 job ID；URL 忽略 fragment 和 utm/fbclid/gclid，檔案以 SHA-256 判斷。失敗工作可明確 retry，重新提交也可建立新工作。此機制適用單一 STT replica。
 
 `POST /maintenance/prune?days=7` 預覽過期失敗工作與無引用上傳暫存檔；加 `&dry_run=false` 才執行。保留天數至少 1 天，不刪正在執行、排隊或完成的逐字稿。成功上傳音檔在完成後清除；失敗音檔留供重試，超過保留期可清理。清理目前由使用者手動呼叫，建議備份後再執行。
 
-### 來源紀錄與匯出
+## 來源紀錄與匯出
 
 完成工作會顯示 JSON / Markdown / SRT 下載連結。API：`GET /job/{id}/export?format=json|markdown|srt`；未完成回 409。JSON 和 Markdown 包含來源、模型設定、語言、批次大小與工作時間，不暴露上傳音檔的伺服器路徑。歷史工作沒有紀錄的模型設定保留 null，不推測補填。
 
-### Voice Notes 轉錄工作台
+## 測試
 
-開啟 STT 服務首頁 <http://localhost:8001>。
+從專案根目錄建立隔離環境。單元測試以假模型執行，請保持 `TEST_PG_DSN` 未設定。
 
-- **貼上連結**：輸入 YouTube、Podcast 單集或直接音訊網址，選擇語言後開始轉錄。
-- **上傳檔案**：點選或拖入一個音訊／影片檔，畫面會顯示檔名、大小及服務設定的限制。上傳完成前請保持頁面開啟。
-- **Podcast RSS**：輸入 RSS 網址與集數，由新到舊建立各集任務；集數上限依服務設定顯示。
-- **任務**：搜尋近期任務，依處理中、已完成或未完成篩選；開啟任務可查看進度與逐字稿，失敗時可重試。刪除與取消全部排隊任務會先確認。
-- **逐字稿**：直接閱讀、複製全文，或下載 TXT、SRT 字幕、Markdown、JSON。透過未啟用 HTTPS 的遠端地址使用時，若瀏覽器限制剪貼簿，會自動選取全文並提示手動複製。
+```sh
+cd services/stt-worker
+uv venv .venv --python 3.11
+uv pip install --python .venv/bin/python -r requirements-dev.txt
+.venv/bin/python -m pytest -q
+```
 
-任務建立後可離開頁面，稍後從「任務」重新開啟；清單依 `JOBS_WINDOW_HOURS` 設定顯示近期任務。進階設定包含處理批次大小，模型與 GPU 狀態收在頁面底部。手機版上下排列，來源分頁支援方向鍵、Home、End 操作。
+PostgreSQL 整合測試必須使用隔離 DB（測試會清空 jobs / transcripts）：
 
-#### 長音檔閱讀與進度
+```bash
+TEST_PG_DSN=postgresql://test:test@localhost:5432/test .venv/bin/python -m pytest -q
+```
 
-- 有 SRT 時間軸的結果預設以段落呈現；可搜尋段落、複製單段，或切換純文字並逐一跳至符合的文字。沒有可用時間軸的舊結果會直接顯示純文字。
-- 上傳顯示傳送百分比與大小；檔案送完後顯示「等待服務建立任務」，此時不再提供取消上傳。中途取消會中止瀏覽器的傳送，但若資料已送達，仍應到「任務」確認是否已建立；已排隊任務可另行取消。
-- 重新整理後會恢復最近查看的任務、來源分頁、任務搜尋／篩選與閱讀模式。只把這些設定存於同一瀏覽器、同一網站的 localStorage，不儲存音檔或逐字稿內容；檔案上傳本身無法跨重新整理續傳。
-- 正在查看的任務完成時，分頁標題會顯示完成狀態。可從「服務狀態與模型資訊」主動開啟桌面通知；需瀏覽器支援及 localhost／HTTPS，並保持頁面開啟。重新開啟已完成的任務不會重複通知。
-
-#### AI 整理與跨服務入口
-
-逐字稿下方提供「重點摘要、會議紀錄、待辦事項」。按下產生後會在背景處理；同一份已完成的結果直接重用，失敗可重試。結果與原始逐字稿分開保存，可獨立下載 Markdown／JSON（包含模型、時間、輸入字數與提示版本）。長逐字稿每 4,000 字元分段，再分層合併；最多接受 20 萬字元，同時只執行一份整理。服務重啟會將未完成整理標示為可重試，不影響已完成結果或原始逐字稿。
-
-使用與 Finance Brief 相同的 LLM 設定：`VLLM_BASE_URL`、`VLLM_MODEL`、`VLLM_API_KEY`，請求逾時由 `LLM_TIMEOUT_SECONDS` 控制（預設 120 秒）。只有主動產生整理才會送出逐字稿；AI 結果請對照原文。
-
-頂部「開啟 Finance Brief」預設使用目前瀏覽器主機名稱與 `SCRAPER_PUBLIC_PORT`（8080）。不同網域或反向代理路徑請設定 `SCRAPER_PUBLIC_URL` 為瀏覽器可開啟的完整 URL。`/?job=<任務 ID>` 可直達指定逐字稿，優先於瀏覽器記住的任務。
-
-#### 原文引用、修正版與歷史資料庫
-
-- 新產生的 AI 整理會要求附上 `[S1]` 等原文編號，介面只把能對應到實際來源的編號變成按鈕。點時間戳會定位到逐字稿段落；沒有 SRT 的舊逐字稿則定位純文字。引用只協助核對，不代表模型的解讀已被自動驗證；沒有引用的結果會清楚提示。
-- 「編輯我的版本」另存你的文字，不覆蓋 AI 原版。可切換目前修正版、目前 AI 原版、最初 AI 原版及最近 10 個舊版，下載目前選取版本的 Markdown／JSON。
-- 「整理偏好」最多 1,000 字，例如「只整理投資相關內容」；按「重新產生」才會套用。生成中／失敗時保留上一版與修正版，成功後才切換新版。編輯時若另一頁已重新產生，會拒絕覆蓋並提示重新載入。
-- 「任務」切換「全部歷史」可搜尋所有保存的標題、逐字稿與標籤（每頁 50 筆），不受 `JOBS_WINDOW_HOURS` 限制。任務可收藏、重新命名與編輯最多 20 個標籤；收藏／標籤篩選會查全部歷史。
-
-新增 API：`GET /library?q=...&tag=...&favorite=true&status=done&page=1`、`PATCH /job/{id}/library`、`PATCH /job/{id}/notes/{mode}`。產生整理接受 `{"regenerate":true,"instruction":"..."}`；整理匯出可指定 `version=current|ai|original|version:0`。原始逐字稿與 SRT 匯出不會因上述操作而改變。
+整合測試使用假轉錄模型，驗證真正 PG 的來源還原、服務重啟與失敗重試，無需 GPU。
 
 本機開發與映像建置請參考[共用 Python 模組](../../shared/README.md)。

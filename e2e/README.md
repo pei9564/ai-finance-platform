@@ -1,78 +1,41 @@
-# Browser E2E tests
+# 跨服務瀏覽器測試
 
-Playwright Chromium tests cover the real STT and scraper UIs, FastAPI routes,
-PostgreSQL repositories, and background workers. Downloads, RSS parsing, Whisper,
-and LLM inference use deterministic fixtures. No GPU, external APIs, or secrets
-are needed. The integration flows in `flows.spec.ts` use real browser requests.
-`reading-ui.spec.ts` and `stt-ui.spec.ts` use browser-routed fixtures for empty,
-error, mobile, and response-race scenarios without mutating application data.
+Playwright 以 Chromium 操作兩個服務。整合流程使用真實 FastAPI、背景 Worker 和 PostgreSQL 15，下載、RSS、Whisper 與 LLM 使用固定測試資料。無需 GPU 或正式憑證。實機推論另見 [GPU 驗收](../docs/gpu-smoke.md)。
 
-Coverage:
+## 本機執行
 
-- Required input validation, file upload, transcript retrieval after reload.
-- URL and RSS submission, job list and transcript selection.
-- Failed upload retains audio, then succeeds through the retry button.
-- Cancel queued jobs without cancelling the running transcription.
-- Abrupt STT process death recovers running uploads and queued URLs from PG.
-- Scraper media → STT HTTP → translation → summary → bookmark → delete,
-  with persistence verified after browser reload.
-- Reading workspace search, filters, empty states, load recovery, and mobile navigation.
-- STT task search and filters, keyboard tabs, mobile layout, TXT download content,
-  clipboard fallback, duplicate-submit prevention, stale-response protection,
-  network recovery, and deletion confirmation.
-- Timeline parsing/search/copy, text search navigation, reload recovery, missing
-  jobs and corrupt local storage, upload progress/abort/error states, and opt-in
-  completion notifications. Upload event timing uses a controlled transport;
-  integration flows still exercise real multipart uploads.
-- All three transcript AI note types, independent exports and PG persistence
-  across an STT restart, plus article → transcript → reading workspace navigation.
-- Cited note navigation, edited/original/history versions, failed regeneration
-  preserving prior results, historical full-text search, tags/favorites, reading
-  states, and reading-position recovery.
-- Unexpected browser JavaScript exceptions fail the test.
+準備 Docker Engine、Node.js 20+、Python 3.12 和 uv。在專案根目錄執行下列指令。Docker 僅用於建立一次性測試資料庫。
 
-## Run locally
+```sh
+make e2e-setup
+make e2e
+```
 
-Prerequisites include Docker, Node.js 20+, Python 3.12+ and uv.
-Run from the repository root.
+`serve.py` 在隨機本機連接埠建立獨立 PostgreSQL，忽略應用的 `.env`。每個案例重啟服務並重設資料，因此只開一個 Playwright worker。結束時清除容器、子程序與暫存音檔。
 
-```bash
+Linux 上 `make e2e` 與 `make k8s-smoke-stt` 共用同一使用者的執行鎖，預設至少需要 4096 MiB 可用記憶體。資源不足時可在 GitHub Actions 手動執行 Browser E2E。
+
+## 測試範圍
+
+| 案例 | 驗證重點 |
+|---|---|
+| `flows.spec.ts` | 檔案、URL、RSS、取消與重試、程序中斷恢復、跨服務轉錄與收藏、筆記和匯出 |
+| `reading-ui.spec.ts` | 搜尋、篩選、空白狀態、錯誤恢復與行動版導覽 |
+| `stt-ui.spec.ts` | 上傳進度、重複提交、過期回應、鍵盤操作與時間軸 |
+| `briefing.spec.ts` | 簡報與閱讀流程 |
+| `tracking.spec.ts` | 來源管理與追蹤流程 |
+
+兩組 UI 測試透過瀏覽器攔截請求，模擬錯誤與競態。整合流程另以真實 multipart 請求上傳。未處理的瀏覽器 JavaScript 例外會使測試失敗。
+
+## 排查失敗
+
+預設 Scraper、STT、控制程序分別使用 18797、18798、18799。埠號衝突時可設定 `E2E_SCRAPER_PORT`、`E2E_STT_PORT`、`E2E_CONTROL_PORT`。指定 Python 請使用 `E2E_PYTHON`。
+
+```sh
 cd e2e
-npm ci
-uv venv .venv --python 3.12
-uv pip install --python .venv/bin/python -r requirements.lock
-npx playwright install --with-deps chromium
-npm test
-```
-
-`serve.py` creates a uniquely named PostgreSQL container with a random localhost
-port. It ignores application `.env` credentials and never connects to an existing
-DB. Each test restarts the apps and reseeds this dedicated DB. Cleanup removes
-the test container, children and temporary uploaded audio.
-
-Default localhost ports: scraper 18797, STT 18798, controller 18799.
-Override `E2E_SCRAPER_PORT`, `E2E_STT_PORT`, `E2E_CONTROL_PORT` if occupied.
-`E2E_PYTHON` can select a different Python executable. Tests run with one worker
-because they intentionally share and reset one isolated stack.
-
-To inspect failures:
-
-```bash
 npm run report
-npx playwright show-trace test-results/<test>/trace.zip
+# 將路徑換成失敗案例的實際檔案
+npx playwright show-trace test-results/CASE/trace.zip
 ```
 
-Screenshots, videos, traces, and server logs are retained under `test-results/`.
-These tests verify integration and UI behavior, not actual Whisper/LLM quality,
-YouTube download compatibility, or Kubernetes deployment.
-
-## CI
-
-Platform CI calls `.github/workflows/e2e.yml` for service or browser test changes.
-A single checkout supplies both services and the tests at the same revision.
-The browser workflow can also be run manually without publishing images.
-
-The browser scenarios also verify transcript downloads, source path privacy,
-original text/provenance export after translation and summarization, duplicate
-upload reuse, metrics/diagnostics, and invalid batch limits. Errors are asserted
-using public actionable messages rather than raw model exceptions.
+分享 `test-results/` 前先檢查截圖、影片、請求與日誌。CI 使用同一份 checkout 驗證兩個服務，觸發條件見[建置規則](../docs/specs/001-monorepo-migration/README.md)。
