@@ -25,7 +25,8 @@ help:
 	  'make k8s-render            Render homelab manifests (K8S_OVERLAY=cpu supported)' \
 	  'make k8s-check             Check both Kustomize overlays without a cluster' \
 	  'make k8s-bootstrap         Create missing infrastructure before Flux (k8s-deploy alias)' \
-	  'make flux-status / flux-reconcile   Inspect or request GitOps sync' \\\n	  'make flux-suspend / flux-resume     Pause or resume apps and schema' 
+	  'make flux-status / flux-reconcile   Inspect or request GitOps sync' \
+	  'make flux-suspend / flux-resume     Pause or resume apps and schema' \
 	  'make k8s-target            Show context/API server (KUBE_CONFIG=/path supported)' \
 	  'make k8s-doctor            Check nodes, GPU, Secrets and storage (read-only)' \
 	  'make k8s-gpu-render        Preview the pinned NVIDIA device plugin' \
