@@ -1,5 +1,6 @@
 """Promote one successful main build to the Flux deployment branch."""
 import json
+import yaml
 import os
 from pathlib import Path
 import re
@@ -18,30 +19,33 @@ def git(*args, **kwargs):
     return subprocess.check_output(["git", *args], text=True, **kwargs).strip()
 
 
-def deployments(state):
+def release_resources(state):
+    overlay = Path(__file__).resolve().parents[1] / "k8s/overlays/homelab"
+    rendered = subprocess.check_output(["kubectl", "kustomize", str(overlay)], text=True)
+    objects = {(o["kind"], o["metadata"]["name"]): o for o in yaml.safe_load_all(rendered)
+               if o and o["metadata"].get("namespace") == "finance"}
     resources = []
+    configs = set()
     for service, release in sorted(state.items()):
         deployment, container = TARGETS[service]
-        labels = {"app": container}
-        spec = {
-            "selector": {"matchLabels": labels},
-            "template": {
-                "metadata": {"labels": labels},
-                "spec": {"containers": [{
-                    "name": container,
-                    "image": f"ghcr.io/pei9564/ai-finance-platform/{service}@{release['digest']}",
-                }]},
-            },
-        }
+        obj = objects["Deployment", deployment]
+        pod = obj["spec"]["template"]["spec"]
+        # The current GitOps target is a single GPU host. The multi-node
+        # overlay assigns mutually exclusive roles to these two workloads.
+        pod.get("nodeSelector", {}).pop("finance.node/role", None)
+        if not pod.get("nodeSelector"):
+            pod.pop("nodeSelector", None)
+        c = next(c for c in pod["containers"] if c["name"] == container)
+        c["image"] = f"ghcr.io/pei9564/ai-finance-platform/{service}@{release['digest']}"
+        configs.update(src["configMapRef"]["name"] for src in c["envFrom"])
         if service == "stt-worker":
-            spec["strategy"] = {"type": "Recreate", "rollingUpdate": None}
-        resources.append({
-            "apiVersion": "apps/v1",
-            "kind": "Deployment",
-            "metadata": {"name": deployment, "namespace": "finance"},
-            "spec": spec,
-        })
-    return resources
+            obj["spec"]["strategy"] = {"type": "Recreate", "rollingUpdate": None}
+        resources.append(obj)
+    return [objects["ConfigMap", name] for name in sorted(configs)] + resources
+
+
+def deployments(state):
+    return [r for r in release_resources(state) if r["kind"] == "Deployment"]
 
 
 def promote(artifacts, expected):
@@ -82,7 +86,7 @@ def promote(artifacts, expected):
         with TemporaryDirectory() as temp:
             index = {**os.environ, "GIT_INDEX_FILE": str(Path(temp) / "index")}
             files = {"release.json": state}
-            resources = deployments(state)
+            resources = release_resources(state)
             names = [item["metadata"]["name"] + ".json" for item in resources]
             files.update(zip(names, resources))
             files["kustomization.yaml"] = {

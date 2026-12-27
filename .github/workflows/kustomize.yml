@@ -28,6 +28,7 @@ jobs:
           tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
           chmod +x kubectl kubeconform
           printf '%s\n' "$tool_dir" >> "$GITHUB_PATH"
+      - run: python3 -m pip install PyYAML==6.0.2
       - name: Check administration tools
         run: python3 -m unittest discover -s tests -v
       - name: Validate Compose combinations

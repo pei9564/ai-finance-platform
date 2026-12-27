@@ -11,12 +11,18 @@ Flux source-controller and kustomize-controller on the homelab, then
 review a server-side dry run of the rendered deployment branch against
 that cluster before applying `homelab.yaml`.
 
-The branch contains partial Deployment manifests for the existing
-Scraper and STT Worker. The first sync requires those Deployments to
-exist. Flux applies their image fields and STT strategy; Services,
-Secrets, PVCs and database configuration are managed separately.
-Do not apply the full homelab overlay over these image fields while
-Flux is active.
+CI renders the homelab overlay and publishes the full Scraper and STT
+Deployments plus their referenced ConfigMaps. Flux owns the pod templates.
+Do not rely on manually added environment variables or mounts surviving.
+For the single-host target CI removes the overlay's conflicting data/gpu
+role selectors. STT still requires the NVIDIA runtime and one GPU.
+Review scheduling before adding another node.
+
+Provision the finance namespace, Services, database, app-secrets,
+ghcr-cred and stt-uploads PVC separately. Check that the PVC can bind on
+the GPU host. Review the rendered ConfigMaps before migration. Keep
+credentials in Secrets. Do not apply the full overlay over active Flux
+resources. A successful server dry run alone cannot verify runtime health.
 
 Check deployment status with:
 
