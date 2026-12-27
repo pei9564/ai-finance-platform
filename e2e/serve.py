@@ -21,7 +21,7 @@ from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 SERVICES = HERE.parent / "services"
-sys.path[:0] = [str(SERVICES / "stt-worker"), str(SERVICES / "scraper/src")]
+sys.path[:0] = [str(HERE.parent / "shared"), str(SERVICES / "stt-worker"), str(SERVICES / "scraper/src")]
 STT_PORT = int(os.environ.get("E2E_STT_PORT", "18798"))
 SCRAPER_PORT = int(os.environ.get("E2E_SCRAPER_PORT", "18797"))
 CONTROL_PORT = int(os.environ.get("E2E_CONTROL_PORT", "18799"))

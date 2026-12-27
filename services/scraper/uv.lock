@@ -408,6 +408,17 @@ wheels = [
 ]
 
 [[package]]
+name = "finance-common"
+version = "0.1.0"
+source = { editable = "../../shared" }
+dependencies = [
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "httpx" }]
+
+[[package]]
 name = "finance-scraper"
 version = "0.1.0"
 source = { editable = "." }
@@ -417,6 +428,7 @@ dependencies = [
     { name = "deep-translator" },
     { name = "fastapi" },
     { name = "feedparser" },
+    { name = "finance-common" },
     { name = "httpx" },
     { name = "pydantic" },
     { name = "pygithub" },
@@ -439,6 +451,7 @@ requires-dist = [
     { name = "deep-translator", specifier = ">=1.11.0" },
     { name = "fastapi", specifier = ">=0.110.0" },
     { name = "feedparser", specifier = ">=6.0.0" },
+    { name = "finance-common", editable = "../../shared" },
     { name = "httpx", specifier = "==0.27.0" },
     { name = "pydantic", specifier = "==2.7.0" },
     { name = "pygithub", specifier = "==2.3.0" },

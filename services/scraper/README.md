@@ -144,3 +144,5 @@ MIT
 - `/metrics` 和 `/api/diagnostics` 提供程序與任務狀態。管理介面和 API 供受信任的內網使用。
 
 資料表由平台 Alembic 管理。要跑含來源、閱讀偏好及分類的測試，先在隔離的 PostgreSQL 15 執行平台 database 目錄的 `alembic upgrade head`，再設定 `TEST_PG_DSN` 執行 `uv run --frozen python -m pytest -q`。測試會清空測試資料表，請勿連線正式資料庫。
+
+本機開發與映像建置請參考[共用 Python 模組](../../shared/README.md)。

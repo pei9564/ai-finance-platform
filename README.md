@@ -70,6 +70,7 @@ make helm-status
 |---|---|
 | [services/scraper](services/scraper/) | 資料擷取、每日摘要、閱讀工作台 |
 | [services/stt-worker](services/stt-worker/) | Whisper medium INT8 推論、任務佇列、逐字稿與 AI 筆記 |
+| [shared](shared/) | 兩個服務共用的監控與通知程式碼 |
 | [database](database/README.md) | 共用 Alembic 版本、結構比對與升級測試 |
 | [k8s](k8s/) | Kustomize、Flux 和 HelmRelease |
 | [scripts](scripts/README.md) | Makefile 呼叫的部署、驗收與備份工具 |
