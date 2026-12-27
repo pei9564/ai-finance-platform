@@ -81,20 +81,7 @@ async def translate_day(
     回傳 {total, updated, failed}。
     """
     events = await daily.list_events_needing_translation(pub_date, source, feed_name, category_id=category_id)
-    total = len(events)
-    if progress is not None:
-        progress.update(total=total, done=0, updated=0, failed=0, current=None,
-                        stage="translate")
-    if not total:
-        logger.info(f"無待翻譯事件:{pub_date} / {source or '*'} / {feed_name or '*'}")
-        return {"total": 0, "updated": 0, "failed": 0}
-
-    logger.info(f"翻譯 {total} 筆:{pub_date} / {source or '*'} / {feed_name or '*'}")
-    updated = 0
-    failed = 0
-    for d in events:
-        if progress is not None:
-            progress["current"] = d.get("title") or d.get("url") or "?"
+    async def translate(d):
         title_old = d.get("title") or ""
         body_old = d.get("body") or ""
         # title 與 body 各送一次 LLM(LLMGateway.chat 是同步,丟 thread)
@@ -107,31 +94,22 @@ async def translate_day(
         )
         # 有內文時須取得內文譯文，避免只翻譯標題就將整篇標為中文。
         if not body_new and (body_old or not title_new):
-            failed += 1
             logger.warning(f"翻譯全部失敗:{d.get('url')}")
-        else:
-            ok = await daily.update_event_translation(
-                d["uid"],
-                title_new or title_old,
-                body_new or body_old,
-                {'translation': {**metadata, 'generated_at': datetime.now(UTC).isoformat(),
-                    'prompt_version': 'translation-v1', 'source_chars': len(body_old),
-                    'input_chars': min(len(body_old), _BODY_TRUNC),
-                    'input_truncated': len(body_old) > _BODY_TRUNC,
-                    'input_sha256': hashlib.sha256(body_old.encode()).hexdigest(),
-                    'body_translated': bool(body_new)}},
-            )
-            if ok:
-                updated += 1
-            else:
-                failed += 1
-        if progress is not None:
-            progress.update(done=progress.get("done", 0) + 1,
-                            updated=updated, failed=failed)
-        if delay_seconds > 0:
-            await asyncio.sleep(delay_seconds)
-    logger.info(f"翻譯完成:成功 {updated} / 失敗 {failed} / 共 {total}")
-    return {"total": total, "updated": updated, "failed": failed}
+            return False
+        return await daily.update_event_translation(
+            d["uid"],
+            title_new or title_old,
+            body_new or body_old,
+            {'translation': {**metadata, 'generated_at': datetime.now(UTC).isoformat(),
+                'prompt_version': 'translation-v1', 'source_chars': len(body_old),
+                'input_chars': min(len(body_old), _BODY_TRUNC),
+                'input_truncated': len(body_old) > _BODY_TRUNC,
+                'input_sha256': hashlib.sha256(body_old.encode()).hexdigest(),
+                'body_translated': bool(body_new)}},
+        )
+
+    return await _run_batch(events, translate, progress, delay_seconds, "translate", "翻譯",
+                            f"{pub_date} / {source or '*'} / {feed_name or '*'}")
 
 
 def _dict_to_event(d: dict) -> SummarizedEvent:
@@ -177,40 +155,44 @@ async def summarize_day(
     強制要求 body_lang='zh' — 翻譯先行,prompt 才不必處理多語。
     """
     events = await daily.list_events_needing_summary(pub_date, source, feed_name, category_id=category_id)
-    total = len(events)
-    if progress is not None:
-        progress.update(total=total, done=0, updated=0, failed=0, current=None,
-                        stage="summarize")
-    if not total:
-        logger.info(f"無待摘要事件:{pub_date} / {source or '*'} / {feed_name or '*'}")
-        return {"total": 0, "updated": 0, "failed": 0}
+    step = SummarizeStep(llm, ai_config) if events else None
 
-    logger.info(f"摘要 {total} 筆:{pub_date} / {source or '*'} / {feed_name or '*'}")
-    step = SummarizeStep(llm, ai_config)
-    updated = 0
-    failed = 0
-    for d in events:
-        if progress is not None:
-            progress["current"] = d.get("title") or d.get("url") or "?"
+    async def summarize(d):
         old_summary = (d.get("ai_summary") or "").strip()
         event = _dict_to_event(d)
         result = await asyncio.to_thread(step.apply, event)
         new_summary = (result.ai_summary or "").strip()
         if new_summary and new_summary != old_summary:
-            saved = await daily.update_event_summary(
+            return await daily.update_event_summary(
                 d["uid"], new_summary, None, provenance={"summary": result.processing["summary"]},
             )
-            if saved:
-                updated += 1
-            else:
-                failed += 1
+        logger.warning(f"摘要失敗或無變化:{d.get('url')}")
+        return False
+
+    return await _run_batch(events, summarize, progress, delay_seconds, "summarize", "摘要",
+                            f"{pub_date} / {source or '*'} / {feed_name or '*'}")
+
+
+async def _run_batch(events, process, progress, delay_seconds, stage, label, scope) -> dict[str, int]:
+    total = len(events)
+    if progress is not None:
+        progress.update(total=total, done=0, updated=0, failed=0, current=None, stage=stage)
+    if not total:
+        logger.info(f"無待{label}事件:{scope}")
+        return {"total": 0, "updated": 0, "failed": 0}
+
+    logger.info(f"{label} {total} 筆:{scope}")
+    updated = failed = 0
+    for event in events:
+        if progress is not None:
+            progress["current"] = event.get("title") or event.get("url") or "?"
+        if await process(event):
+            updated += 1
         else:
             failed += 1
-            logger.warning(f"摘要失敗或無變化:{d.get('url')}")
         if progress is not None:
-            progress.update(done=progress.get("done", 0) + 1,
-                            updated=updated, failed=failed)
+            progress.update(done=progress.get("done", 0) + 1, updated=updated, failed=failed)
         if delay_seconds > 0:
             await asyncio.sleep(delay_seconds)
-    logger.info(f"摘要完成:成功 {updated} / 失敗 {failed} / 共 {total}")
+    logger.info(f"{label}完成:成功 {updated} / 失敗 {failed} / 共 {total}")
     return {"total": total, "updated": updated, "failed": failed}
