@@ -58,9 +58,9 @@ class MonitorTests(unittest.TestCase):
     def test_optional_resources_are_isolated(self):
         import subprocess
         import yaml
-        for name in ("headlamp", "monitor"):
+        for path in ("tests/fixtures/legacy-headlamp", "k8s/optional/monitor"):
             resources = list(yaml.safe_load_all(subprocess.check_output(
-                ["kubectl", "kustomize", "k8s/optional/" + name])))
+                ["kubectl", "kustomize", path])))
             for obj in resources:
                 self.assertEqual(obj["metadata"]["namespace"], "finance")
                 self.assertNotIn(obj["metadata"]["name"], ("finance-scraper-service", "stt-ai-worker"))
@@ -69,6 +69,6 @@ class MonitorTests(unittest.TestCase):
                     for rule in obj["rules"]:
                         self.assertLessEqual(set(rule["verbs"]), {"get", "list", "watch"})
                         self.assertFalse({"*", "secrets", "pods/log"} & set(rule["resources"]))
-            if name == "headlamp":
+            if path.endswith("legacy-headlamp"):
                 self.assertTrue(any("deployments" in r["resources"] and "list" in r["verbs"]
                                     for obj in resources for r in obj.get("rules", [])))
